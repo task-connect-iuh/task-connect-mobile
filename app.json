@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "TaskConnect",
+    "slug": "task-connect-mobile",
+    "scheme": "taskconnect",
+    "version": "0.0.1",
+    "orientation": "portrait",
+    "assetBundlePatterns": [
+      "assets/**/*"
+    ],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "vn.taskconnect.mobile"
+    },
+    "android": {
+      "package": "vn.taskconnect.mobile"
+    },
+    "plugins": [
+      "expo-font",
+      "@react-native-google-signin/google-signin"
+    ]
+  }
+}

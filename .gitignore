@@ -1,0 +1,21 @@
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+
+# Native project files sinh ra tu prebuild/EAS - khong commit, sinh lai duoc tu app.json
+/android
+/ios
+
+# Env thuc (chua gia tri IP LAN/Google Client ID cua may dev) - chi commit .env.example
+.env
+*.local.env
+
+# Log
+npm-debug.*
+*.log
+
+# macOS
+.DS_Store
