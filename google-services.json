@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "100546353671",
+    "project_id": "taskconnect-79379",
+    "storage_bucket": "taskconnect-79379.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:100546353671:android:e462e6111e66ce946f28a2",
+        "android_client_info": {
+          "package_name": "vn.taskconnect.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDE76GqNTcRdKcg2v3Nb2ivk1KSuMScLuo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
