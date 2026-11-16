@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { AccountRole, AccountStatus, TokenResponse } from '../api/auth'
+import { getStoredActiveRole, setStoredActiveRole } from '../api/secureStorage'
 
 // 3 vai tro theo dung tu vung nghiep vu, xem 01-domain-glossary.md.
 export type Role = 'poster' | 'tasker' | 'admin'
@@ -30,6 +31,14 @@ const ROLE_MAP: Record<AccountRole, Role> = {
   ADMIN: 'admin',
 }
 
+/** Doc vai tro da nho cua tai khoan, chi tra ve neu tai khoan van con giu vai tro do. */
+function readPersistedActiveRole(session: Session): Role | null {
+  const stored = getStoredActiveRole(session.account.id)
+  return stored === 'poster' || stored === 'tasker' || stored === 'admin'
+    ? (session.account.roles.includes(stored) ? stored : null)
+    : null
+}
+
 /** Chuyen TokenResponse tu backend thanh Session dung trong store. */
 export function sessionFromTokenResponse(tokens: TokenResponse): Session {
   return {
@@ -43,24 +52,32 @@ export function sessionFromTokenResponse(tokens: TokenResponse): Session {
 }
 
 // Phien dang nhap va vai tro dang hoat dong. Chi song trong bo nho (khong AsyncStorage) -
-// khac web, mobile hien KHONG khoi phuc phien qua lan tat/mo lai app vi refresh token cua
-// backend chi phat qua cookie httpOnly (xem OQ-14, docs/OPEN-QUESTIONS.md). Nguoi dung phai
-// dang nhap lai moi lan mo app cho den khi OQ-14 duoc chot.
+// co chu dich, giong task-connect-fe: accessToken song ngan nen khong can luu ben vung.
+// Refresh token (song lau) duoc luu rieng trong expo-secure-store (api/secureStorage.ts),
+// KHONG nam trong store nay. App.tsx tu doc token do va goi refresh() luc khoi dong de
+// dung lai Session truoc khi render navigator thuc - xem OQ-14, docs/OPEN-QUESTIONS.md.
 export const useAuthStore = create<AuthState>((set) => ({
   session: null,
   activeRole: null,
   needsPhoneVerification: false,
 
   setSession: (session, activeRole, needsPhoneVerification) => {
-    // Mac dinh vao vai tro Poster sau dang nhap (giong quy uoc web) - tai khoan tu dang ky
-    // luon co ca 2 vai tro, chon vai tro dang hoat dong that su la viec cua man hinh khac.
+    // Thu tu uu tien (giong web): (1) activeRole truyen vao (refresh giua phien giu vai tro
+    // dang co), (2) vai tro da nho cua tai khoan nay (qua lan mo lai app, dang xuat/dang nhap
+    // lai), (3) mac dinh Poster - chi roi ve roles[0] khi tai khoan khong co Poster.
     const resolvedRole = activeRole
+      ?? (session ? readPersistedActiveRole(session) : null)
       ?? (session?.account.roles.includes('poster') ? 'poster' : session?.account.roles[0])
       ?? null
+    if (session && resolvedRole) setStoredActiveRole(session.account.id, resolvedRole)
     set({ session, activeRole: resolvedRole, needsPhoneVerification: !!needsPhoneVerification })
   },
 
-  setActiveRole: (activeRole) => set({ activeRole }),
+  setActiveRole: (activeRole) => {
+    const accountId = useAuthStore.getState().session?.account.id
+    if (accountId) setStoredActiveRole(accountId, activeRole)
+    set({ activeRole })
+  },
   clearPhoneVerificationGate: () => set({ needsPhoneVerification: false }),
 
   logout: () => set({ session: null, activeRole: null, needsPhoneVerification: false }),

@@ -10,14 +10,53 @@
     ],
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "vn.taskconnect.mobile"
+      "bundleIdentifier": "vn.taskconnect.mobile",
+      "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
-      "package": "vn.taskconnect.mobile"
+      "package": "vn.taskconnect.mobile",
+      "googleServicesFile": "./google-services.json",
+      "softwareKeyboardLayoutMode": "resize",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyBxT8JZ9F7Y5qQ3X2wK4vL6mN8pR9tU0sW"
+        }
+      }
     },
     "plugins": [
       "expo-font",
-      "@react-native-google-signin/google-signin"
-    ]
+      "@react-native-google-signin/google-signin",
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép TaskConnect truy cập thư viện ảnh để chọn ảnh đại diện.",
+          "cameraPermission": "Cho phép TaskConnect truy cập camera để chụp ảnh đại diện."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Cho phép TaskConnect truy cập vị trí để tự động điền địa chỉ và khu vực hoạt động.",
+          "locationAlwaysAndWhenInUsePermission": "Cho phép TaskConnect truy cập vị trí cả khi chạy nền để người đăng việc theo dõi bạn trên đường tới nơi làm.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Cho phép TaskConnect truy cập micro để gửi tin nhắn thoại."
+        }
+      ],
+      "expo-asset"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "c246adec-908b-4707-abeb-086d0c374c92"
+      }
+    }
   }
 }

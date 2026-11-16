@@ -10,21 +10,36 @@ import { ScreenContainer } from '../../../components/ScreenContainer'
 import { TextField } from '../../../components/TextField'
 import { colors, spacing, typography } from '../../../theme/tokens'
 
+// Khop dung task-connect-fe/src/pages/ForgotPasswordPage.tsx.
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i
+
 type Props = NativeStackScreenProps<AuthStackParamList, 'ForgotPassword'>
 
 export function ForgotPasswordScreen({ navigation }: Props) {
   const [email, setEmail] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   async function handleSubmit() {
-    setError(null)
+    setFormError(null)
+    const trimmed = email.trim()
+    if (!trimmed) {
+      setEmailError('Nhập email của tài khoản.')
+      return
+    }
+    if (!EMAIL_PATTERN.test(trimmed)) {
+      setEmailError('Email chưa đúng định dạng.')
+      return
+    }
+    setEmailError(null)
+
     setSubmitting(true)
     try {
-      await forgotPassword({ email })
-      navigation.navigate('ResetPassword', { email })
+      await forgotPassword({ email: trimmed })
+      navigation.navigate('ResetPassword', { email: trimmed })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gửi yêu cầu thất bại.')
+      setFormError(err instanceof ApiError ? err.message : 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.')
     } finally {
       setSubmitting(false)
     }
@@ -34,17 +49,19 @@ export function ForgotPasswordScreen({ navigation }: Props) {
     <ScreenContainer>
       <Text style={styles.title}>Quên mật khẩu</Text>
 
-      <Card>
+      <Card tone="flat">
         <View style={styles.form}>
           <TextField
             label="Email"
             autoCapitalize="none"
             keyboardType="email-address"
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(v) => { setEmail(v); setEmailError(null) }}
+            error={emailError ?? undefined}
+            editable={!submitting}
           />
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {formError ? <Text style={styles.error}>{formError}</Text> : null}
 
           <Button onPress={handleSubmit} loading={submitting}>Gửi mã đặt lại</Button>
         </View>
@@ -59,15 +76,15 @@ export function ForgotPasswordScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   title: {
-    fontFamily: typography.fontBlack,
-    fontSize: typography.h1.fontSize,
+    fontFamily: typography.fontBold,
+    fontSize: typography.h1.fontSize, letterSpacing: typography.h1.letterSpacing,
     lineHeight: typography.h1.lineHeight,
     color: colors.textTitle,
     textAlign: 'center',
     marginBottom: spacing.sp4,
   },
   form: { gap: spacing.sp4 },
-  error: { fontFamily: typography.fontMedium, color: colors.danger, fontSize: typography.sm.fontSize },
+  error: { fontFamily: typography.fontMedium, color: colors.danger, fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight },
   link: {
     fontFamily: typography.fontMedium,
     color: colors.textLink,

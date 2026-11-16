@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useFocusEffect } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { Feather } from '@expo/vector-icons'
+import { browseOpenTasks, getMyApplications } from '../../../api/tasks'
+import type { MyApplicationResponse, TaskFeedItemResponse } from '../../../api/tasks'
+import { ApiError } from '../../../api/client'
+import { colors, spacing, typography } from '../../../theme/tokens'
+import { formatDistance } from '../../../utils/distance'
+
+type Props = {
+  navigation: NativeStackNavigationProp<any>
+}
+
+type Tab = 'browse' | 'mine'
+
+export function TaskerJobsScreen({ navigation }: Props) {
+  const [tab, setTab] = useState<Tab>('browse')
+  const [browseTasks, setBrowseTasks] = useState<TaskFeedItemResponse[] | null>(null)
+  const [myApplications, setMyApplications] = useState<MyApplicationResponse[] | null>(null)
+  const [browseError, setBrowseError] = useState('')
+  const [mineError, setMineError] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+
+  const loadBrowseTasks = useCallback(async () => {
+    try {
+      const tasks = await browseOpenTasks()
+      setBrowseTasks(tasks)
+      setBrowseError('')
+    } catch (error) {
+      setBrowseError(error instanceof ApiError ? error.message : 'Không tải được danh sách việc')
+    }
+  }, [])
+
+  const loadMyApplications = useCallback(async () => {
+    try {
+      const apps = await getMyApplications()
+      setMyApplications(apps)
+      setMineError('')
+    } catch (error) {
+      setMineError(error instanceof ApiError ? error.message : 'Không tải được việc đã ứng tuyển')
+    }
+  }, [])
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true)
+    if (tab === 'browse') {
+      await loadBrowseTasks()
+    } else {
+      await loadMyApplications()
+    }
+    setRefreshing(false)
+  }, [tab, loadBrowseTasks, loadMyApplications])
+
+  useFocusEffect(
+    useCallback(() => {
+      if (tab === 'browse' && browseTasks === null) {
+        void loadBrowseTasks()
+      }
+      if (tab === 'mine' && myApplications === null) {
+        void loadMyApplications()
+      }
+    }, [tab, browseTasks, myApplications, loadBrowseTasks, loadMyApplications])
+  )
+
+  useEffect(() => {
+    if (tab === 'browse') {
+      void loadBrowseTasks()
+    } else if (tab === 'mine') {
+      void loadMyApplications()
+    }
+  }, [tab, loadBrowseTasks, loadMyApplications])
+
+  const loading = (tab === 'browse' && browseTasks === null) || (tab === 'mine' && myApplications === null)
+  const error = tab === 'browse' ? browseError : mineError
+  const dataReady = tab === 'browse' ? browseTasks !== null : myApplications !== null
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.tabBar}>
+        <View
+          style={[styles.tab, tab === 'browse' && styles.tabActive]}
+          onTouchEnd={() => setTab('browse')}
+        >
+          <Feather name="search" size={20} color={tab === 'browse' ? colors.brand : colors.textMuted} />
+          <Text style={[styles.tabText, tab === 'browse' && styles.tabTextActive]}>Tìm việc</Text>
+        </View>
+        <View
+          style={[styles.tab, tab === 'mine' && styles.tabActive]}
+          onTouchEnd={() => setTab('mine')}
+        >
+          <Feather name="briefcase" size={20} color={tab === 'mine' ? colors.brand : colors.textMuted} />
+          <Text style={[styles.tabText, tab === 'mine' && styles.tabTextActive]}>Việc của tôi</Text>
+        </View>
+      </View>
+
+      {error ? (
+        <View style={styles.errorContainer}>
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            colors={[colors.brand]}
+            tintColor={colors.brand}
+          />
+        }
+      >
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.brand} />
+            <Text style={styles.loadingText}>Đang tải...</Text>
+          </View>
+        ) : null}
+
+        {dataReady && tab === 'browse' && browseTasks && browseTasks.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Feather name="inbox" size={48} color={colors.textFaint} />
+            <Text style={styles.emptyTitle}>Chưa có việc nào</Text>
+            <Text style={styles.emptyText}>Hiện không có công việc phù hợp với kỹ năng của bạn</Text>
+          </View>
+        ) : null}
+
+        {dataReady && tab === 'mine' && myApplications && myApplications.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Feather name="inbox" size={48} color={colors.textFaint} />
+            <Text style={styles.emptyTitle}>Chưa có việc nào</Text>
+            <Text style={styles.emptyText}>Bạn chưa ứng tuyển việc nào. Tìm việc phù hợp ở tab "Tìm việc"</Text>
+          </View>
+        ) : null}
+
+        {dataReady && tab === 'browse' && browseTasks && browseTasks.length > 0 ? (
+          <View style={styles.listContainer}>
+            {browseTasks.map((task) => (
+              <Pressable
+                key={task.id}
+                style={styles.taskCard}
+                onPress={() => navigation.navigate('TaskerJobDetail', { taskId: task.id })}
+              >
+                {task.imageUrls.length > 0 && (
+                  <Image
+                    source={{ uri: task.imageUrls[0] }}
+                    style={styles.taskImage}
+                    resizeMode="cover"
+                  />
+                )}
+                <View style={styles.taskContent}>
+                  <Text style={styles.taskCategory}>{task.categoryName}</Text>
+                  <Text style={styles.taskTitle}>{task.title}</Text>
+                  <View style={styles.taskMeta}>
+                    <View style={styles.metaRow}>
+                      <Feather name="map-pin" size={14} color={colors.textMuted} />
+                      <Text style={styles.taskAddress} numberOfLines={1}>{task.addressText}</Text>
+                    </View>
+                    {task.distanceKm != null && (
+                      <View style={styles.metaRow}>
+                        <Feather name="navigation" size={14} color={colors.textMuted} />
+                        <Text style={styles.taskDistance}>{formatDistance(task.distanceKm)}</Text>
+                      </View>
+                    )}
+                  </View>
+                  {task.budgetAmount ? (
+                    <Text style={styles.taskBudget}>{task.budgetAmount.toLocaleString('vi-VN')} đ</Text>
+                  ) : (
+                    <Text style={styles.taskBudgetNegotiable}>Thoả thuận</Text>
+                  )}
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        {dataReady && tab === 'mine' && myApplications && myApplications.length > 0 ? (
+          <View style={styles.listContainer}>
+            {myApplications.map((app) => (
+              <View key={app.applicationId} style={styles.taskCard}>
+                <Text style={styles.taskTitle}>{app.taskTitle}</Text>
+                <Text style={styles.taskCategory}>{app.categoryName}</Text>
+                <Text style={styles.taskAddress} numberOfLines={1}>{app.taskAddressText}</Text>
+                <Text style={styles.applicationStatus}>
+                  {app.status === 'PENDING' && 'Chờ xác nhận'}
+                  {app.status === 'ACCEPTED' && 'Đã nhận việc'}
+                  {app.status === 'REJECTED' && 'Bị từ chối'}
+                  {app.status === 'INQUIRING' && 'Đang hỏi thêm'}
+                  {app.status === 'WITHDRAWN' && 'Đã rút ứng tuyển'}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </ScrollView>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.bgApp,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceCard,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.sp4,
+    gap: spacing.sp2,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabActive: {
+    borderBottomColor: colors.brand,
+  },
+  tabText: {
+    fontFamily: typography.fontCore,
+    fontSize: typography.body.fontSize,
+    color: colors.textMuted,
+  },
+  tabTextActive: {
+    fontFamily: typography.fontSemibold,
+    color: colors.brand,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: spacing.sp8,
+    gap: spacing.sp3,
+  },
+  loadingText: {
+    fontFamily: typography.fontCore,
+    fontSize: typography.body.fontSize,
+    color: colors.textMuted,
+  },
+  errorContainer: {
+    padding: spacing.gutterMobile,
+    backgroundColor: colors.dangerTint,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.danger,
+  },
+  errorText: {
+    fontFamily: typography.fontCore,
+    fontSize: typography.body.fontSize,
+    color: colors.danger,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: spacing.sp8,
+    paddingHorizontal: spacing.gutterMobile,
+    gap: spacing.sp3,
+  },
+  emptyTitle: {
+    fontFamily: typography.fontBold,
+    fontSize: typography.h3.fontSize,
+    color: colors.textTitle,
+  },
+  emptyText: {
+    fontFamily: typography.fontCore,
+    fontSize: typography.body.fontSize,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  listContainer: {
+    padding: spacing.gutterMobile,
+    gap: spacing.sp4,
+  },
+  taskCard: {
+    backgroundColor: colors.surfaceCard,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  taskImage: {
+    width: '100%',
+    height: 150,
+  },
+  taskContent: {
+    padding: spacing.sp4,
+    gap: spacing.sp2,
+  },
+  taskCategory: {
+    fontFamily: typography.fontCore,
+    fontSize: typography.xs.fontSize,
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  taskTitle: {
+    fontFamily: typography.fontSemibold,
+    fontSize: typography.bodyLg.fontSize,
+    color: colors.textTitle,
+  },
+  taskMeta: {
+    gap: spacing.sp1,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sp1,
+  },
+  taskAddress: {
+    fontFamily: typography.fontCore,
+    fontSize: typography.sm.fontSize,
+    color: colors.textBody,
+    flex: 1,
+  },
+  taskDistance: {
+    fontFamily: typography.fontCore,
+    fontSize: typography.sm.fontSize,
+    color: colors.textMuted,
+  },
+  taskBudget: {
+    fontFamily: typography.fontBold,
+    fontSize: typography.bodyLg.fontSize,
+    color: colors.brand,
+  },
+  taskBudgetNegotiable: {
+    fontFamily: typography.fontSemibold,
+    fontSize: typography.body.fontSize,
+    color: colors.textMuted,
+  },
+  applicationStatus: {
+    fontFamily: typography.fontSemibold,
+    fontSize: typography.sm.fontSize,
+    color: colors.textMuted,
+  },
+})

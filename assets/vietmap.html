@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <script src="https://maps.vietmap.vn/api/maps/light/v2.0.0/vm-sdk.js"></script>
+  <link rel="stylesheet" href="https://maps.vietmap.vn/api/maps/light/v2.0.0/vm-sdk.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    #map { position: absolute; top: 0; bottom: 0; left: 0; right: 0; }
+    .center-marker {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -100%);
+      font-size: 40px;
+      z-index: 1000;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="center-marker">📍</div>
+  <script>
+    function getUrlParam(name) {
+      var params = new URLSearchParams(window.location.search);
+      return params.get(name);
+    }
+
+    var apiKey = getUrlParam('apiKey') || '';
+    var lat = parseFloat(getUrlParam('lat')) || 10.762622;
+    var lng = parseFloat(getUrlParam('lng')) || 106.660172;
+
+    var attempts = 0;
+    var maxAttempts = 30;
+
+    function initMap() {
+      try {
+        if (typeof vietmapgl === 'undefined') {
+          throw new Error('SDK not ready');
+        }
+
+        vietmapgl.accessToken = apiKey;
+
+        var map = new vietmapgl.Map({
+          container: 'map',
+          style: 'https://maps.vietmap.vn/api/maps/light/styles.json?apikey=' + apiKey,
+          center: [lng, lat],
+          zoom: 15,
+          attributionControl: false
+        });
+
+        map.on('load', function() {
+          window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'loaded' }));
+        });
+
+        map.on('moveend', function() {
+          var center = map.getCenter();
+          window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: 'move',
+            lat: center.lat,
+            lng: center.lng
+          }));
+        });
+
+        map.on('error', function(e) {
+          window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: 'error',
+            message: 'Map error: ' + (e.error ? e.error.message : 'Unknown')
+          }));
+        });
+      } catch (err) {
+        if (attempts < maxAttempts) {
+          attempts++;
+          setTimeout(initMap, 200);
+        } else {
+          window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: 'error',
+            message: err.message || 'Failed to initialize'
+          }));
+        }
+      }
+    }
+
+    setTimeout(initMap, 500);
+  </script>
+</body>
+</html>

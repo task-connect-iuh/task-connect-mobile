@@ -2,7 +2,8 @@
   "compilerOptions": {
     "target": "ESNext",
     "lib": [
-      "ESNext"
+      "ESNext",
+      "dom"
     ],
     "module": "ESNext",
     "moduleResolution": "Bundler",

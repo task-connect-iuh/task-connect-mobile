@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Image, StyleSheet, Text, View } from 'react-native'
 import { GoogleSignin, isSuccessResponse, statusCodes } from '@react-native-google-signin/google-signin'
 import { confirmGoogleLink, decodeGoogleEmail, loginWithGoogle } from '../../api/auth'
 import { ApiError } from '../../api/client'
@@ -22,6 +22,10 @@ interface GoogleAuthButtonProps {
   /** Loi khong phai "can xac nhan lien ket" (token khong hop le, tai khoan bi khoa...) - man
    *  cha tu quyet dinh hien thi the nao, giong het cach xu ly loi dang nhap mat khau. */
   onError: (error: unknown) => void
+  /** "Đăng nhập với Google" (mặc định, dùng ở LoginScreen) hoặc "Đăng ký với Google"
+   *  (RegisterScreen) - Google không cho tự đổi chữ trên widget chính thức của họ, nên dùng
+   *  nút tự vẽ (Button component) để có tiếng Việt tuỳ ý + bo góc theo token, đánh đổi mất
+   *  logo "G" chính thức. */
   label?: string
 }
 
@@ -32,8 +36,13 @@ interface GoogleAuthButtonProps {
  * (@react-native-google-signin/google-signin), khong phai expo-auth-session - xem
  * docs/PROGRESS-MOBILE.md ngay 2026-10-19 ve ly do expo-auth-session khong kha thi trong Expo
  * Go, doi hoi dev build de chay duoc native module nay.
+ *
+ * Da thu GoogleSigninButton (widget chinh thuc cua Google) nhung bi khoa cung chu theo locale
+ * thiet bi, khong doi duoc sang "Đăng nhập với Google"/"Đăng ký với Google" rieng tung man -
+ * quay lai dung Button component tu ve (bo goc theo token, giong cac nut khac trong app) theo
+ * yeu cau nguoi dung 2026-10-19.
  */
-export function GoogleAuthButton({ onSuccess, onError, label = 'Tiếp tục với Google' }: GoogleAuthButtonProps) {
+export function GoogleAuthButton({ onSuccess, onError, label = 'Đăng nhập với Google' }: GoogleAuthButtonProps) {
   const [pendingIdToken, setPendingIdToken] = useState<string | null>(null)
   const [pendingEmail, setPendingEmail] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -47,6 +56,10 @@ export function GoogleAuthButton({ onSuccess, onError, label = 'Tiếp tục v�
 
       const idToken = response.data.idToken
       if (!idToken) {
+        // Google da chon xong tai khoan nhung khong co idToken de goi backend - cung phai
+        // signOut() nhu cancelLink()/logout(), khong thi nguoi dung ket "dinh" vao tai khoan
+        // nay moi lan bam lai, khong thu lai duoc voi tai khoan khac de kiem tra.
+        GoogleSignin.signOut().catch(() => {})
         onError(new Error('Không lấy được idToken từ Google - kiểm tra lại webClientId.'))
         return
       }
@@ -91,6 +104,11 @@ export function GoogleAuthButton({ onSuccess, onError, label = 'Tiếp tục v�
   function cancelLink() {
     setPendingIdToken(null)
     setPendingEmail(null)
+    // Google SDK van coi la "da dang nhap xong" tai khoan vua chon (chi app minh tu choi buoc
+    // lien ket) - khong signOut() o day thi lan bam "Tiep tuc voi Google" tiep theo se tu
+    // chon lai dung tai khoan nay, khong cho doi sang tai khoan Google khac (phat hien thuc
+    // te 2026-10-19, cung goc voi ly do logout() trong api/auth.ts cung phai signOut()).
+    GoogleSignin.signOut().catch(() => {})
   }
 
   if (pendingIdToken) {
@@ -116,7 +134,20 @@ export function GoogleAuthButton({ onSuccess, onError, label = 'Tiếp tục v�
         <Text style={styles.dividerText}>hoặc</Text>
         <View style={styles.dividerLine} />
       </View>
-      <Button onPress={handlePress} variant="ghost" loading={busy}>{label}</Button>
+      <Button
+        onPress={handlePress}
+        variant="secondary"
+        loading={busy}
+        icon={(
+          <Image
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            source={require('../../../assets/images/google-logo.png')}
+            style={styles.googleIcon}
+          />
+        )}
+      >
+        {label}
+      </Button>
     </View>
   )
 }
@@ -125,8 +156,9 @@ const styles = StyleSheet.create({
   wrapper: { gap: spacing.sp4 },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sp4 },
   dividerLine: { flex: 1, height: 1, backgroundColor: colors.border },
-  dividerText: { fontFamily: typography.fontCore, fontSize: typography.sm.fontSize, color: colors.textFaint },
+  dividerText: { fontFamily: typography.fontCore, fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight, color: colors.textFaint },
+  googleIcon: { width: 18, height: 18 },
   confirmGap: { gap: spacing.sp3 },
-  confirmTitle: { fontFamily: typography.fontSemibold, fontSize: typography.body.fontSize, color: colors.textTitle },
-  confirmBody: { fontFamily: typography.fontCore, fontSize: typography.sm.fontSize, color: colors.textBody },
+  confirmTitle: { fontFamily: typography.fontSemibold, fontSize: typography.body.fontSize, lineHeight: typography.body.lineHeight, color: colors.textTitle },
+  confirmBody: { fontFamily: typography.fontCore, fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight, color: colors.textBody },
 })

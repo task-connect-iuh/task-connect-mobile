@@ -64,6 +64,11 @@ export const colors = {
   infoTint: '#E4EDF1',
   success: '#0F766E',
   successTint: '#F0F7F5',
+  // --warning: var(--amber-500), --warning-tint: var(--amber-50) - token rieng cho canh bao
+  // khong lien quan tien, KHAC --money (amber-400). Guardrail "amber chi danh cho tien" ap
+  // dung cho --money, khong ap dung cho --warning (token rieng, da co san trong colors.css).
+  warning: '#C08706', // amber-500
+  warningTint: '#FDF6E7', // amber-50
 }
 
 // --sp-* (spacing.css)
@@ -88,13 +93,21 @@ export const typography = {
   fontSemibold: 'BeVietnamPro_600SemiBold',
   fontBold: 'BeVietnamPro_700Bold',
   fontBlack: 'BeVietnamPro_800ExtraBold', // DS --fw-black la 800, goi thanh ExtraBold trong font package
+  primary: 'BeVietnamPro_400Regular', // Alias cho fontCore
 
-  h1: { fontSize: 32, lineHeight: Math.round(32 * 1.22) },
-  h2: { fontSize: 24, lineHeight: Math.round(24 * 1.3) },
-  h3: { fontSize: 19, lineHeight: Math.round(19 * 1.38) },
+  // letterSpacing = --ls-* (em) doi sang px theo fontSize (RN khong co don vi em).
+  display: { fontSize: 44, lineHeight: Math.round(44 * 1.16), letterSpacing: 44 * -0.02 },
+  h1: { fontSize: 32, lineHeight: Math.round(32 * 1.22), letterSpacing: 32 * -0.015 },
+  h2: { fontSize: 24, lineHeight: Math.round(24 * 1.3), letterSpacing: 24 * -0.01 },
+  h3: { fontSize: 19, lineHeight: Math.round(19 * 1.38), letterSpacing: 19 * -0.005 },
   bodyLg: { fontSize: 17, lineHeight: Math.round(17 * 1.6) },
   body: { fontSize: 15, lineHeight: Math.round(15 * 1.6) },
+  base: { fontSize: 15, lineHeight: Math.round(15 * 1.6) }, // Alias cho body
   sm: { fontSize: 13, lineHeight: Math.round(13 * 1.5) },
   xs: { fontSize: 12, lineHeight: Math.round(12 * 1.45) },
-  label: { fontSize: 12 },
+  label: { fontSize: 12, letterSpacing: 12 * 0.06 }, // --fs-label / --ls-label
+  // --fs-amount-lg/amount/amount-sm: so tien luon tabular-nums (xem fontVariant o noi dung).
+  amountLg: { fontSize: 30, lineHeight: Math.round(30 * 1.3) },
+  amount: { fontSize: 20, lineHeight: Math.round(20 * 1.4) },
+  amountSm: { fontSize: 15, lineHeight: Math.round(15 * 1.5) },
 }

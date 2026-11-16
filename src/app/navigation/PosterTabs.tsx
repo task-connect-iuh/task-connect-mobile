@@ -1,59 +1,86 @@
+import { Feather } from '@expo/vector-icons'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { StyleSheet, Text, View } from 'react-native'
-import { logout as logoutApi } from '../../api/auth'
-import { Button } from '../../components/Button'
-import { useAuthStore } from '../../stores/authStore'
+import { HeaderBell } from '../../components/HeaderBell'
+import { ProfileScreen } from '../../features/profile/screens/ProfileScreen'
+import { PosterMyTasksScreen } from '../../features/poster/screens/PosterMyTasksScreen'
+import { InboxScreen } from '../../features/chat/screens/InboxScreen'
+import { useChatStore } from '../../stores/chatStore'
+import { useChatUnreadSync } from '../../hooks/useChatUnreadSync'
+import { useJobsBadgeSync } from '../../hooks/useJobsBadgeSync'
+import { useNotificationSocket } from '../../hooks/useNotificationSocket'
+import { usePendingNotificationTarget } from '../../hooks/usePendingNotificationTarget'
+import { useJobsBadgeStore } from '../../stores/jobsBadgeStore'
 import { colors, spacing, typography } from '../../theme/tokens'
+import { AppTabBar } from './AppTabBar'
+import { PosterHomeScreen } from '../../features/home/screens/PosterHomeScreen'
 import type { PosterTabParamList } from './types'
 
 const Tab = createBottomTabNavigator<PosterTabParamList>()
 
-/** Man hinh tam - chi de xac nhan khung dieu huong theo vai tro hoat dong duoc. Cac man
- *  hinh nghiep vu thuc cua feature "tasks" (dang + theo doi cong viec) lam sau. */
-function PosterHomeScreen() {
-  const session = useAuthStore((state) => state.session)
-  const setActiveRole = useAuthStore((state) => state.setActiveRole)
-  const logout = useAuthStore((state) => state.logout)
-  const hasTaskerRole = session?.account.roles.includes('tasker')
-
-  async function handleLogout() {
-    logout()
-    await logoutApi()
-  }
-
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Tổng quan Task Poster</Text>
-      <Text style={styles.subtitle}>Khung điều hướng vai trò Poster - màn hình nghiệp vụ thật chưa có.</Text>
-
-      {hasTaskerRole ? (
-        <Button onPress={() => setActiveRole('tasker')} variant="ghost">Chuyển sang Tasker</Button>
-      ) : null}
-
-      <Button onPress={handleLogout} variant="danger">Đăng xuất</Button>
-    </View>
-  )
+/** Tab giua chi la nut hanh dong "Dang viec" (tabPress mo man trong stack), khong bao gio render noi dung. */
+function PostActionPlaceholder() {
+  return null
 }
 
 export function PosterTabs() {
+  useChatUnreadSync()
+  const chatUnreadCount = useChatStore((state) => state.totalUnreadCount)
+  useJobsBadgeSync('poster')
+  useNotificationSocket()
+  usePendingNotificationTarget('poster')
+  const jobsNeedsActionCount = useJobsBadgeStore((state) => state.needsActionCount)
+
   return (
     <Tab.Navigator
+      tabBar={(props) => <AppTabBar {...props} />}
       screenOptions={{
-        tabBarActiveTintColor: colors.brand,
-        tabBarInactiveTintColor: colors.textFaint,
-        tabBarStyle: { backgroundColor: colors.surfaceCard, borderTopColor: colors.border },
-        headerStyle: { backgroundColor: colors.brandDeep },
-        headerTintColor: colors.onDeep,
-        headerTitleStyle: { fontFamily: typography.fontSemibold },
+        headerStyle: { backgroundColor: colors.bgApp },
+        headerShadowVisible: false,
+        headerTintColor: colors.textTitle,
+        headerTitleStyle: { fontFamily: typography.fontBold, fontSize: typography.h2.fontSize },
+        headerTitleAlign: 'left',
+        headerRight: () => <HeaderBell />,
       }}
     >
-      <Tab.Screen name="PosterHome" component={PosterHomeScreen} options={{ title: 'Tổng quan' }} />
+      <Tab.Screen
+        name="PosterHome"
+        component={PosterHomeScreen}
+        options={{ title: 'Tổng quan', headerShown: false, tabBarIcon: ({ color, size }) => <Feather name="home" color={color} size={size} /> }}
+      />
+      <Tab.Screen
+        name="PosterMyTasks"
+        component={PosterMyTasksScreen}
+        options={{
+          title: 'Công việc',
+          tabBarIcon: ({ color, size }) => <Feather name="list" color={color} size={size} />,
+          tabBarBadge: jobsNeedsActionCount > 0 ? jobsNeedsActionCount : undefined,
+        }}
+      />
+      <Tab.Screen
+        name="PosterPost"
+        component={PostActionPlaceholder}
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault()
+            ;(navigation as any).navigate('PosterPostTask')
+          },
+        })}
+        options={{ title: 'Đăng việc', headerShown: false, tabBarIcon: ({ color, size }) => <Feather name="plus" color={color} size={size} /> }}
+      />
+      <Tab.Screen
+        name="Inbox"
+        component={InboxScreen}
+        options={{
+          title: 'Tin nhắn',
+          tabBarIcon: ({ color, size }) => <Feather name="message-square" color={color} size={size} />,
+          tabBarBadge: chatUnreadCount > 0 ? chatUnreadCount : undefined,
+        }}
+      />
+      <Tab.Screen
+        name="Profile"
+        component={ProfileScreen}
+        options={{ title: 'Hồ sơ', tabBarIcon: ({ color, size }) => <Feather name="user" color={color} size={size} /> }}
+      />
     </Tab.Navigator>
   )
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', backgroundColor: colors.bgApp, padding: spacing.gutterMobile, gap: spacing.sp4 },
-  title: { fontFamily: typography.fontBlack, fontSize: typography.h2.fontSize, color: colors.textTitle },
-  subtitle: { fontFamily: typography.fontCore, fontSize: typography.body.fontSize, color: colors.textMuted },
-})

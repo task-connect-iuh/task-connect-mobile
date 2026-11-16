@@ -1,59 +1,88 @@
+import { Feather } from '@expo/vector-icons'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { StyleSheet, Text, View } from 'react-native'
-import { logout as logoutApi } from '../../api/auth'
-import { Button } from '../../components/Button'
-import { useAuthStore } from '../../stores/authStore'
+import { HeaderBell } from '../../components/HeaderBell'
+import { Badge } from '../../components/Badge'
+import { ProfileScreen } from '../../features/profile/screens/ProfileScreen'
+import { TaskerFeedScreen } from '../../features/tasker/screens/TaskerFeedScreen'
+import { TaskerMyJobsScreen } from '../../features/tasker/screens/TaskerMyJobsScreen'
+import { InboxScreen } from '../../features/chat/screens/InboxScreen'
+import { useChatStore } from '../../stores/chatStore'
+import { useChatUnreadSync } from '../../hooks/useChatUnreadSync'
+import { useJobsBadgeSync } from '../../hooks/useJobsBadgeSync'
+import { useNotificationSocket } from '../../hooks/useNotificationSocket'
+import { usePendingNotificationTarget } from '../../hooks/usePendingNotificationTarget'
+import { useProfileBadgeSync } from '../../hooks/useProfileBadgeSync'
+import { profileNeedsActionReason } from '../../features/tasker/profileNeedsAction'
+import { useJobsBadgeStore } from '../../stores/jobsBadgeStore'
+import { useProfileBadgeStore } from '../../stores/profileBadgeStore'
 import { colors, spacing, typography } from '../../theme/tokens'
+import { AppTabBar } from './AppTabBar'
+import { TaskerHomeScreen } from '../../features/home/screens/TaskerHomeScreen'
 import type { TaskerTabParamList } from './types'
 
 const Tab = createBottomTabNavigator<TaskerTabParamList>()
 
-/** Man hinh tam - chi de xac nhan khung dieu huong theo vai tro hoat dong duoc. Cac man
- *  hinh nghiep vu thuc cua feature "tasker" (tim + ung tuyen viec) lam sau. */
-function TaskerHomeScreen() {
-  const session = useAuthStore((state) => state.session)
-  const setActiveRole = useAuthStore((state) => state.setActiveRole)
-  const logout = useAuthStore((state) => state.logout)
-  const hasPosterRole = session?.account.roles.includes('poster')
-
-  async function handleLogout() {
-    logout()
-    await logoutApi()
-  }
-
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Tổng quan Tasker</Text>
-      <Text style={styles.subtitle}>Khung điều hướng vai trò Tasker - màn hình nghiệp vụ thật chưa có.</Text>
-
-      {hasPosterRole ? (
-        <Button onPress={() => setActiveRole('poster')} variant="ghost">Chuyển sang Task Poster</Button>
-      ) : null}
-
-      <Button onPress={handleLogout} variant="danger">Đăng xuất</Button>
-    </View>
-  )
-}
-
 export function TaskerTabs() {
+  useChatUnreadSync()
+  const chatUnreadCount = useChatStore((state) => state.totalUnreadCount)
+  useJobsBadgeSync('tasker')
+  useNotificationSocket()
+  usePendingNotificationTarget('tasker')
+  const jobsNeedsActionCount = useJobsBadgeStore((state) => state.needsActionCount)
+  useProfileBadgeSync()
+  const profileNeedsAction = useProfileBadgeStore((state) => profileNeedsActionReason(state.kycStatus, state.skills))
+
   return (
     <Tab.Navigator
+      tabBar={(props) => <AppTabBar {...props} />}
       screenOptions={{
-        tabBarActiveTintColor: colors.brand,
-        tabBarInactiveTintColor: colors.textFaint,
-        tabBarStyle: { backgroundColor: colors.surfaceCard, borderTopColor: colors.border },
-        headerStyle: { backgroundColor: colors.brandDeep },
-        headerTintColor: colors.onDeep,
-        headerTitleStyle: { fontFamily: typography.fontSemibold },
+        headerStyle: { backgroundColor: colors.bgApp },
+        headerShadowVisible: false,
+        headerTintColor: colors.textTitle,
+        headerTitleStyle: { fontFamily: typography.fontBold, fontSize: typography.h2.fontSize },
+        headerTitleAlign: 'left',
+        headerRight: () => <HeaderBell />,
       }}
     >
-      <Tab.Screen name="TaskerHome" component={TaskerHomeScreen} options={{ title: 'Tổng quan' }} />
+      <Tab.Screen
+        name="TaskerHome"
+        component={TaskerHomeScreen}
+        options={{ title: 'Tổng quan', headerShown: false, tabBarIcon: ({ color, size }) => <Feather name="home" color={color} size={size} /> }}
+      />
+      <Tab.Screen
+        name="TaskerFeed"
+        component={TaskerFeedScreen}
+        options={{ title: 'Tìm việc', tabBarIcon: ({ color, size }) => <Feather name="search" color={color} size={size} /> }}
+      />
+      <Tab.Screen
+        name="TaskerMyJobs"
+        component={TaskerMyJobsScreen}
+        options={{
+          title: 'Công việc',
+          tabBarIcon: ({ color, size }) => <Feather name="list" color={color} size={size} />,
+          tabBarBadge: jobsNeedsActionCount > 0 ? jobsNeedsActionCount : undefined,
+        }}
+      />
+      <Tab.Screen
+        name="Inbox"
+        component={InboxScreen}
+        options={{
+          title: 'Tin nhắn',
+          tabBarIcon: ({ color, size }) => <Feather name="message-square" color={color} size={size} />,
+          tabBarBadge: chatUnreadCount > 0 ? chatUnreadCount : undefined,
+        }}
+      />
+      <Tab.Screen
+        name="Profile"
+        component={ProfileScreen}
+        options={{
+          title: 'Hồ sơ',
+          tabBarIcon: ({ color, size }) => <Feather name="user" color={color} size={size} />,
+          // "!" khi con viec KYC/ky nang phai lam - cung logic badge tab Ho so o web (AppShell.tsx).
+          tabBarBadge: profileNeedsAction ? '!' : undefined,
+          tabBarAccessibilityLabel: profileNeedsAction ? `Hồ sơ, ${profileNeedsAction}` : undefined,
+        }}
+      />
     </Tab.Navigator>
   )
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', backgroundColor: colors.bgApp, padding: spacing.gutterMobile, gap: spacing.sp4 },
-  title: { fontFamily: typography.fontBlack, fontSize: typography.h2.fontSize, color: colors.textTitle },
-  subtitle: { fontFamily: typography.fontCore, fontSize: typography.body.fontSize, color: colors.textMuted },
-})
