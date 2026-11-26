@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert as RNAlert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
@@ -10,13 +10,14 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { Feather } from '@expo/vector-icons'
 import {
   approveExtraCostBatch, cancelTask, checkCandidateSelectable, confirmApplication, getExtraCostSummary, getPosterTaskDetail, markApplicantsViewed,
-  markTaskViewed, rejectApplication, rejectExtraCostBatch, topUpExtraCostEscrow,
+  markTaskViewed, rejectApplication, rejectExtraCostBatch, revokeInvite, topUpExtraCostEscrow,
 } from '../../../api/poster'
 import type {
   ExtraCostMoneySummaryResponse, PaymentMethod, PosterTaskResponse, TaskApplicationDetailResponse,
 } from '../../../api/poster'
 import { ApiError } from '../../../api/client'
 import { toast } from '../../../stores/toastStore'
+import { confirmAlert } from '../../../stores/confirmStore'
 import { Alert } from '../../../components/Alert'
 import { CounterpartAvatarButton } from '../../profile/components/CounterpartProfileModal'
 import { TaskerFitBar } from '../../profile/components/TaskerFitBar'
@@ -34,11 +35,15 @@ import { formatLead, isScheduleTooSoon, isTaskOverdue, overdueNoticeText, useTas
 import { EditTaskModal } from '../components/EditTaskModal'
 import { PostAssignmentActionBar, PostAssignmentBody, usePostAssignmentFlow } from '../../booking/PostAssignmentFlow'
 import { AssignedPartyCard } from '../../booking/AssignedPartyCard'
-import { acceptPriceProposal, findOpenProposalMessageId, rejectPriceProposal, withdrawPriceProposal } from '../../../api/negotiation'
+import { acceptPriceProposal, createPriceProposal, findOpenProposalMessageId, rejectPriceProposal, withdrawPriceProposal } from '../../../api/negotiation'
+import { PriceProposalSheet } from '../../chat/components/ChatSheets'
+import { PriceHistoryModal } from '../components/PriceHistoryModal'
+import { PayOSCheckoutModal } from '../../payment/PayOSCheckoutModal'
 import { colors, radius, spacing, typography } from '../../../theme/tokens'
 import {
-  applicantAttentionTier, applicantBanner, applicantStatusBadge, formatBudget, formatVnd, isApplicantActionable, isApplicantEnded,
-  isPosterCancellable, lifecycleStepFor, needsActionSummary, posterNeedsAction, TASK_STATUS_LABEL, TASK_STATUS_TONE,
+  applicantAttentionTier, applicantBanner, applicantStatusBadge, formatBudget, formatInviteRemaining, formatVnd,
+  isApplicantActionable, isApplicantEnded, isOpenInvite, isPosterCancellable, lifecycleStepFor, needsActionSummary,
+  posterNeedsAction, TASK_STATUS_LABEL, TASK_STATUS_TONE,
 } from '../taskStatus'
 
 type Props = NativeStackScreenProps<any, 'PosterTaskDetail'>
@@ -63,7 +68,9 @@ function formatDateTime(iso: string) {
 // - port TaskDetailPage.tsx (web) cong them cac moc sau giao viec ma web da nhan qua kenh WebSocket rieng cua tung khung (xem useNotificationRefresh).
 const DETAIL_REFRESH_TYPES = new Set<NotificationType>([
   'TASK_APPLICATION_CREATED', 'TASK_APPLICATION_WITHDRAWN', 'TASK_TIME_RECONFIRMED', 'TASK_REJECTED_BY_ADMIN',
-  'TASKER_INVITE_ACCEPTED', 'BOOKING_TASKER_MOVING', 'BOOKING_TASKER_ARRIVED', 'BOOKING_REPORTED_COMPLETED',
+  // Doi ten tien to 2026-11-16 (hop nhat luong moi) + them TASK_INVITE_DECLINED (truoc day thieu
+  // han, web co ca ACCEPTED va DECLINED trong REALTIME_REFRESH_TYPES cua TaskDetailPage.tsx).
+  'TASK_INVITE_ACCEPTED', 'TASK_INVITE_DECLINED', 'BOOKING_TASKER_MOVING', 'BOOKING_TASKER_ARRIVED', 'BOOKING_REPORTED_COMPLETED',
   'EXTRA_COST_SUBMITTED', 'PRICE_PROPOSAL_CREATED', 'PRICE_PROPOSAL_ACCEPTED', 'PRICE_PROPOSAL_REJECTED',
   'RESCHEDULE_PROPOSAL_CREATED', 'RESCHEDULE_PROPOSAL_ACCEPTED', 'RESCHEDULE_PROPOSAL_REJECTED', 'RESCHEDULE_PROPOSAL_EXPIRED',
   'REVIEW_RECEIVED', 'TASK_CLOSED',
@@ -89,6 +96,12 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
   const [infoOpen, setInfoOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [showClosed, setShowClosed] = useState(false)
+  // "De xuat gia" / "Lich su gia" ngay tren the ung vien (dong bo web TaskCandidatesPage.tsx) - giu
+  // ca ten Tasker de tieu de sheet/modal noi ro dang thuong luong voi ai.
+  const [proposeFor, setProposeFor] = useState<{ id: string, name: string } | null>(null)
+  // Phien PayOS "Nap" chi phi phat sinh dang mo (url + dung so tien phai nap) - xem handleTopUp().
+  const [topUp, setTopUp] = useState<{ url: string, amount: number } | null>(null)
+  const [historyFor, setHistoryFor] = useState<{ id: string, name: string } | null>(null)
   const viewedRef = useRef(false)
   // Cuon toi the ung vien duoc mo tu thong bao: y cua khoi "Ung vien" trong ScrollView + y cua the
   // trong khoi do (onLayout chi cho toa do so voi view cha truc tiep). scrolledForRef chan cuon lai
@@ -197,6 +210,34 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
     }
   }, [loadDetail])
 
+  /**
+   * Nap thiem chi phi phat sinh: topUpExtraCostEscrow() tao phien PayOS PENDING cho dung phan chenh
+   * lech VA tra ve checkoutUrl cua phien do - truoc 2026-11-25 man nay bo qua field nay hoan toan
+   * (chi setExtraCost roi im lang) nen Poster bam "Thanh toan" khong thay gi xay ra. Web dieu huong
+   * sang ThanhToanTamGiuPage?topup=1, mobile mo thang WebView PayOS (PayOSCheckoutModal) roi tai lai
+   * summary khi dong - trang thai that van cho webhook, khong tu ket luan o client.
+   */
+  const handleTopUp = useCallback(async () => {
+    const winning = task?.winningApplicationId
+    if (!winning) return
+    setBusyId('top-up')
+    try {
+      const summary = await topUpExtraCostEscrow(winning)
+      setExtraCost(summary)
+      if (summary.checkoutUrl) {
+        setTopUp({ url: summary.checkoutUrl, amount: summary.deltaNeeded })
+      } else if (summary.deltaNeeded > 0) {
+        toast.danger('Chưa tạo được link thanh toán, kéo xuống để tải lại rồi thử lại.')
+      } else {
+        toast.success('Khoản phát sinh đã được thanh toán đủ.')
+      }
+    } catch (err) {
+      toast.danger(err instanceof ApiError ? err.message : 'Thanh toán thất bại, thử lại sau.')
+    } finally {
+      setBusyId(null)
+    }
+  }, [task?.winningApplicationId])
+
   const choose = (app: TaskApplicationDetailResponse) => {
     if (!taskId) return
     const name = app.taskerName ?? 'người này'
@@ -205,14 +246,31 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
       toast.danger(`Giờ hẹn đã qua hoặc còn chưa tới ${formatLead(minLeadMinutes)} — sửa giờ hẹn của công việc rồi chọn người này.`)
       return
     }
-    const pick =(method: PaymentMethod) => void run(app.id, () => confirmApplication(taskId, app.id, method), 'Chọn người làm thất bại, thử lại sau.', 'Đã giao việc cho Tasker này.')
+    // FULL_ESCROW: confirm() chi tao booking o PENDING_ESCROW, viec van OPEN va cac ung vien khac van PENDING cho
+    // den khi Poster thanh toan xong qua PayOS (webhook bao escrow HELD moi thuc su giao viec/tu choi nhung nguoi
+    // con lai - xem finalizeAfterEscrowHeld(), BE) - dieu huong sang man thanh toan ngay sau khi confirm() tra ve.
+    // FEE_ONLY_ESCROW: giu tien + giao viec dong bo ngay trong confirm(), khong co man thanh toan nao.
+    const pick = (method: PaymentMethod) => {
+      setBusyId(app.id)
+      confirmApplication(taskId, app.id, method)
+        .then((result) => {
+          if (result.paymentMethod === 'FULL_ESCROW') {
+            navigation.navigate('PosterEscrowPayment', { taskId, applicationId: app.id })
+          } else {
+            toast.success('Đã giao việc cho Tasker này.')
+          }
+          void loadDetail()
+        })
+        .catch((err) => toast.danger(err instanceof ApiError ? err.message : 'Chọn người làm thất bại, thử lại sau.'))
+        .finally(() => setBusyId(null))
+    }
     // Kiem tra trung gio TRUOC khi hien lua chon phuong thuc: bao toast ngay, khong mo hop thoai (2026-11-08).
     setBusyId(app.id)
     checkCandidateSelectable(taskId, app.id)
       .then(() => {
-        RNAlert.alert(
+        confirmAlert(
           `Chọn ${name}?`,
-          'Chọn cách thanh toán. Tiền được giữ an toàn trong hệ thống, các ứng viên còn lại sẽ tự động bị từ chối.',
+          'Chọn cách thanh toán. Giữ 100% qua hệ thống cần bạn thanh toán ngay qua PayOS trước khi việc được giao chính thức; chỉ giữ phí nền tảng thì giao việc ngay, phần còn lại bạn trả trực tiếp cho Tasker khi xong việc.',
           [
             { text: 'Để sau', style: 'cancel' },
             { text: 'Chỉ giữ phí nền tảng', onPress: () => pick('FEE_ONLY_ESCROW') },
@@ -226,10 +284,31 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
 
   const reject = (app: TaskApplicationDetailResponse) => {
     if (!taskId) return
-    RNAlert.alert('Từ chối ứng viên?', `${app.taskerName ?? 'Ứng viên'} sẽ nhận được thông báo.`, [
+    confirmAlert('Từ chối ứng viên?', `${app.taskerName ?? 'Ứng viên'} sẽ nhận được thông báo.`, [
       { text: 'Để sau', style: 'cancel' },
       { text: 'Từ chối', style: 'destructive', onPress: () => void run(app.id, () => rejectApplication(taskId, app.id), 'Từ chối thất bại, thử lại sau.', 'Đã từ chối ứng viên này.') },
     ])
+  }
+
+  /**
+   * Thu hoi loi moi Tasker chua phan hoi - hanh dong dung thay cho "Tu choi" o nhanh loi moi (BE
+   * reject() bat buoc status=PENDING). Noi ro "van moi lai duoc" vi INVITE_REVOKED khong chan
+   * moi lai (khac han Tasker tu choi). Port khoi tuong duong o TaskDetailPage.tsx (web).
+   */
+  const revoke = (app: TaskApplicationDetailResponse) => {
+    if (!taskId) return
+    confirmAlert(
+      'Thu hồi lời mời?',
+      `${app.taskerName ?? 'Tasker'} sẽ nhận được thông báo và cuộc trò chuyện của lời mời này sẽ đóng lại. Bạn vẫn có thể mời lại người này sau.`,
+      [
+        { text: 'Để sau', style: 'cancel' },
+        {
+          text: 'Thu hồi',
+          style: 'destructive',
+          onPress: () => void run(`${app.id}:revoke`, () => revokeInvite(taskId, app.id), 'Thu hồi lời mời thất bại, thử lại sau.', 'Đã thu hồi lời mời.'),
+        },
+      ],
+    )
   }
 
   const respondProposal = (app: TaskApplicationDetailResponse, kind: 'accept' | 'reject' | 'withdraw') => {
@@ -286,7 +365,10 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
   const summary = posterNeedsAction(task) ? needsActionSummary(task) : null
   const sorted = [...applications].sort((a, b) => Number(b.hasBooking) - Number(a.hasBooking) || applicantAttentionTier(b) - applicantAttentionTier(a))
   const amount = task.finalAmount ?? task.budgetAmount
-  const CLOSED = ['WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'CANCELLED']
+  // INVITE_REVOKED: loi moi chinh Poster da thu hoi - khong con lam gi duoc nua nen gom vao nhom
+  // dong (truoc day khong co trong danh sach nay lan ENDED_APPLICANT_STATUSES, nen the van nam o
+  // danh sach chinh voi badge mac dinh "Đã nhận").
+  const CLOSED = ['WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'INVITE_REVOKED', 'CANCELLED']
   const closedApps = sorted.filter((a) => !a.hasBooking && CLOSED.includes(a.status))
   const liveApps = sorted.filter((a) => !closedApps.includes(a))
   const shownApps = showClosed ? sorted : liveApps
@@ -419,7 +501,7 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
             summary={extraCost}
             fallbackAmount={task.finalAmount ?? task.budgetAmount}
             busyId={busyId}
-            onTopUp={() => void run('top-up', () => topUpExtraCostEscrow(task.winningApplicationId!), 'Thanh toán thất bại, thử lại sau.')}
+            onTopUp={() => void handleTopUp()}
             onApprove={(id) => void run(id, () => approveExtraCostBatch(task.winningApplicationId!, id), 'Thao tác thất bại, thử lại sau.', 'Đã đồng ý khoản chi phí phát sinh.')}
             onReject={(id) => void run(id, () => rejectExtraCostBatch(task.winningApplicationId!, id), 'Thao tác thất bại, thử lại sau.', 'Đã từ chối khoản chi phí phát sinh.')}
           />
@@ -462,6 +544,17 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
           <View style={styles.cardGap}>
             <Text style={styles.sectionTitle}>{task.status === "CANCELLED" || task.status === "REJECTED" ? `Người từng quan tâm (${applications.length})` : `Ứng viên (${liveApps.length})`}</Text>
 
+            {/* UC09: task con mo thi cho mo danh sach Tasker AI goi y de Poster chu dong moi, khong doi ung vien tu ung tuyen. */}
+            {task.status === 'OPEN' ? (
+              <Button
+                variant="secondary"
+                icon={<Feather name="zap" size={18} color={colors.brand} />}
+                onPress={() => navigation.navigate('PosterSuggestedTaskers', { taskId: task.id })}
+              >
+                Mời Tasker gợi ý
+              </Button>
+            ) : null}
+
             {tcs ? (
               <Alert tone="info" title="Bạn đã đổi thời gian mong muốn">
                 {`${tcs.fromScheduledAt ? formatDateTime(tcs.fromScheduledAt) : 'Chưa xác định'} → ${tcs.toScheduledAt ? formatDateTime(tcs.toScheduledAt) : 'Chưa xác định'}. ${tcs.waitingCount} chờ xác nhận lại · ${tcs.reconfirmedCount} đã đồng ý · ${tcs.withdrawnCount} đã rút.`}
@@ -475,11 +568,31 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
               </View>
             ) : (
               shownApps.map((app) => {
-                const badge = applicantStatusBadge(app)
+                // Dang cho Poster thanh toan escrow (booking PENDING_ESCROW) - hasBooking da true nhung chua giao
+                // viec thuc su, can badge rieng + nut quay lai man thanh toan (khop isPendingEscrow TaskCandidatesPage.tsx web).
+                const isPendingEscrow = app.bookingStatus === 'PENDING_ESCROW'
+                // Lan truoc da chon nhung het han thanh toan ma chua tra (escrow FAILED, khong bi tru tien) - booking do
+                // da CANCELLED nen hasBooking tro lai false va status van PENDING, Poster chon lai duoc ung vien nay
+                // (khop isEscrowExpired web - co y KHONG dua vao isApplicantEnded/isApplicantActionable).
+                const isEscrowExpired = app.bookingStatus === 'CANCELLED' && app.escrowStatus === 'FAILED'
+                const badge = isPendingEscrow
+                  ? { label: 'Chờ bạn thanh toán', tone: 'warning' as const }
+                  : isEscrowExpired
+                    ? { label: 'Lần trước chưa thanh toán kịp', tone: 'neutral' as const }
+                    : applicantStatusBadge(app)
                 // Ung vien da roi khoi vong doi: khong hien banner/de xuat cho quyet dinh (khop web).
                 const ended = isApplicantEnded(app)
                 const banner = ended ? null : applicantBanner(app)
                 const canChat = app.status !== 'REJECTED_AUTO' && app.status !== 'CANCELLED'
+                // Loi moi Poster da gui, Tasker chua tra loi: khong chon va khong tu choi duoc
+                // (ca 2 API doi status=PENDING) - the van ve du khoi thuong luong gia, rieng
+                // "Chon nguoi nay" hien DISABLED kem ly do, va thay "Tu choi" bang "Thu hoi loi
+                // moi" (khop nhanh isOpenInvite cua web TaskCandidatesPage.tsx).
+                const openInvite = isOpenInvite(app)
+                // Het han thi tien trinh nen BE se doi sang INVITE_EXPIRED, nhung giua 2 lan quet
+                // don van INVITED voi expiresAt da qua: noi thang "Đã quá hạn phản hồi".
+                const inviteRemaining = openInvite ? formatInviteRemaining(app.expiresAt) : null
+                const scheduleTooSoon = task ? isScheduleTooSoon(task.scheduledAt, minLeadMinutes) : false
                 return (
                   <View
                     key={app.id}
@@ -491,7 +604,14 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
                       <CounterpartAvatarButton accountId={app.taskerId} viewerRole="POSTER" name={app.taskerName ?? 'Tasker'} src={app.taskerAvatarUrl} size={44} />
                       <View style={styles.applicantInfo}>
                         <Text style={styles.taskerName} numberOfLines={1}>{app.taskerName ?? 'Người dùng'}</Text>
-                        <Text style={styles.muted} numberOfLines={1}>{formatDateTime(app.createdAt)}</Text>
+                        <Text style={styles.muted} numberOfLines={1}>
+                          {`${app.status === 'INQUIRING' ? 'Hỏi thêm lúc' : openInvite ? 'Đã mời lúc' : 'Ứng tuyển lúc'} ${formatDateTime(app.createdAt)}`}
+                        </Text>
+                        {openInvite ? (
+                          <Text style={[styles.muted, !inviteRemaining && styles.overdueText]} numberOfLines={1}>
+                            {inviteRemaining ? `Hạn phản hồi ${inviteRemaining}` : 'Đã quá hạn phản hồi'}
+                          </Text>
+                        ) : null}
                         <View style={styles.badgeRow}><Badge tone={badge.tone}>{badge.label}</Badge></View>
                       </View>
                       {canChat ? (
@@ -518,12 +638,22 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
                     ) : null}
 
                     {app.proposedArrivalText ? <InfoRow icon="clock" label="Dự kiến tới" value={app.proposedArrivalText} /> : null}
-                    {app.agreedPriceAmount != null ? <InfoRow icon="check-circle" label="Giá đã thỏa thuận" value={formatVnd(app.agreedPriceAmount)} /> : null}
-                    {/* Chua co gia hai ben dong y -> chon se chot theo ngan sach goc (khop web TaskCandidatesPage.tsx). Hien gon
-                        thanh 1 dong thong tin canh "Gia da thoa thuan" thay cho doan chu dai tren nut. */}
-                    {task.status === 'OPEN' && isApplicantActionable(app) && app.pendingProposalAmount == null && app.agreedPriceAmount == null && task.budgetAmount != null
-                      ? <InfoRow icon="tag" label="Giá chốt (theo ngân sách)" value={formatVnd(task.budgetAmount)} />
-                      : null}
+                    {/* Muc gia dang ap dung cho ung vien nay, ghi RO ai de xuat (dong bo khoi gia o goc
+                        phai the ung vien ben web): da dong y -> dong "Gia da dong y"; dang co de xuat
+                        cho -> "Tasker de xuat"/"Ban da de xuat"; chua co gi -> theo ngan sach da dang. */}
+                    {app.agreedPriceAmount != null ? (
+                      <InfoRow icon="check-circle" label="Giá đã đồng ý · cả hai đã đồng ý" value={formatVnd(app.agreedPriceAmount)} />
+                    ) : app.pendingProposalAmount != null ? (
+                      <InfoRow
+                        icon="tag"
+                        label={app.pendingProposalProposedBy === 'TASKER'
+                          ? `${app.taskerName ?? 'Tasker'} đề xuất · chờ bạn quyết định`
+                          : 'Bạn đã đề xuất · đang chờ Tasker phản hồi'}
+                        value={formatVnd(app.pendingProposalAmount)}
+                      />
+                    ) : !ended && task.budgetAmount != null ? (
+                      <InfoRow icon="tag" label="Giá chốt (theo ngân sách)" value={formatVnd(task.budgetAmount)} />
+                    ) : null}
                     {app.pendingProposalAmount != null && task.status === 'OPEN' && !ended ? (
                       app.pendingProposalProposedBy === 'TASKER' ? (
                         <Alert
@@ -558,19 +688,83 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
                       )
                     ) : null}
 
-                    {task.status === 'OPEN' && isApplicantActionable(app) ? (
+                    {/* Hanh dong thuong luong gia ngay tren the (dong bo web TaskCandidatesPage.tsx, bao
+                        cao nguoi dung 2026-11-25): truoc day sau khi Tu choi de xuat cua Tasker, Poster
+                        khong con duong nao dua ra muc khac hay xem lai cac muc da tra - phai vao chat.
+                        "De xuat gia" chi hien khi KHONG co de xuat nao dang cho xu ly va ung vien chua
+                        roi vong doi (khop dieu kien cua nut tuong duong ben web). */}
+                    <View style={styles.negotiateRow}>
+                      {!ended && app.pendingProposalAmount == null && task.status === 'OPEN' ? (
+                        <View style={{ flex: 1 }}>
+                          <Button variant="secondary" disabled={busyId !== null}
+                            onPress={() => setProposeFor({ id: app.id, name: app.taskerName ?? 'Tasker' })}
+                            icon={<Feather name="tag" size={16} color={colors.brand} />}>
+                            Đề xuất giá
+                          </Button>
+                        </View>
+                      ) : null}
+                      <View style={{ flex: 1 }}>
+                        <Button variant="ghost"
+                          onPress={() => setHistoryFor({ id: app.id, name: app.taskerName ?? 'Tasker' })}
+                          icon={<Feather name="clock" size={16} color={colors.brand} />}>
+                          Lịch sử giá
+                        </Button>
+                      </View>
+                    </View>
+
+                    {/* Da chon nhung chua thanh toan xong - nut quay lai man thanh toan thay vi khong co hanh dong nao (khop web). */}
+                    {task.status === 'OPEN' && isPendingEscrow ? (
+                      <Button onPress={() => navigation.navigate('PosterEscrowPayment', { taskId, applicationId: app.id })}
+                        icon={<Feather name="credit-card" size={16} color={colors.textOnBrand} />}>
+                        Tiếp tục thanh toán
+                      </Button>
+                    ) : null}
+
+                    {/* Nhanh loi moi cung ve khoi quyet dinh nay (khop dieu kien (isSelectableStatus ||
+                        isOpenInvite) cua web): "Chon nguoi nay" hien ra nhung khoa, de Poster thay
+                        truoc buoc ke tiep thay vi tuong la phai vao cho khac tim. */}
+                    {task.status === 'OPEN' && (isApplicantActionable(app) || openInvite) ? (
                       <>
-                        {app.pendingProposalAmount != null ? <Text style={styles.muted}>Đang có một đề xuất giá chờ xử lý.</Text> : null}
+                        {/* Vi sao "Chon nguoi nay" dang khoa / gia nao se duoc chot - khop khoi chu
+                            canh nut ben web. Loi moi chua tra loi xet TRUOC cac ly do con lai: don
+                            INVITED thuong cung chua co gia hai ben dong y, de nhanh cuoi tra loi se
+                            noi sai thanh "chua thoa thuan gia" trong khi viec can doi la Tasker nhan
+                            loi moi. */}
+                        <Text style={styles.muted}>
+                          {openInvite
+                            ? `${app.taskerName ?? 'Tasker'} chưa nhận lời mời — chọn được ngay sau khi họ nhận.`
+                            : app.pendingProposalAmount != null
+                              ? 'Đang có một đề xuất giá chờ xử lý.'
+                              : task.scheduledAt == null
+                                ? 'Công việc chưa có thời gian mong muốn — sửa công việc để thêm trước khi chọn.'
+                                : scheduleTooSoon
+                                  ? `Giờ hẹn đã qua hoặc còn chưa tới ${formatLead(minLeadMinutes)} — sửa giờ hẹn của công việc rồi chọn người.`
+                                  : app.agreedPriceAmount == null && task.budgetAmount != null
+                                    ? `Giá chốt: ${formatVnd(task.budgetAmount)} theo ngân sách đã đăng. Tasker không phải xác nhận lại giá này.`
+                                    : 'Chọn người này sẽ tạo booking và chuyển sang bước thanh toán.'}
+                        </Text>
                         {/* Nut quyet dinh: "Chon nguoi nay" rong hon va noi bat. Bo icon de chu 2 nut du cho, khong bi tu
                             thu nho (truoc "Tu choi" o cot 1/3 co icon bi thu chu rat nho). */}
                         <View style={styles.actions}>
                           <View style={styles.rejectCol}>
-                            <Button variant="secondary" onPress={() => reject(app)} disabled={busyId !== null}>
-                              Từ chối
-                            </Button>
+                            {openInvite ? (
+                              /* BE reject() bat buoc status=PENDING nen "Tu choi" mot don INVITED chi
+                                 an loi - hanh dong dung la thu hoi loi moi (khong chan moi lai sau). */
+                              <Button variant="danger" onPress={() => revoke(app)} loading={busyId === `${app.id}:revoke`} disabled={busyId !== null}>
+                                Thu hồi lời mời
+                              </Button>
+                            ) : (
+                              <Button variant="secondary" onPress={() => reject(app)} disabled={busyId !== null}>
+                                Từ chối
+                              </Button>
+                            )}
                           </View>
                           <View style={styles.chooseCol}>
-                            <Button onPress={() => choose(app)} loading={busyId === app.id} disabled={busyId !== null || app.pendingProposalAmount != null}>
+                            <Button
+                              onPress={() => choose(app)}
+                              loading={busyId === app.id}
+                              disabled={busyId !== null || openInvite || app.pendingProposalAmount != null || task.scheduledAt == null || scheduleTooSoon}
+                            >
                               Chọn người này
                             </Button>
                           </View>
@@ -639,6 +833,38 @@ export function PosterTaskDetailScreen({ route, navigation }: Props) {
           </View>
         </KeyboardSafeView>
       </Modal>
+
+      {/* Thuong luong gia ngay tai danh sach ung vien: gui muc khac (ke ca sau khi da tu choi de xuat
+          cua Tasker) va xem lai toan bo cac muc hai ben da tra qua. Sheet tu bao loi va chi dong khi
+          gui thanh cong, nen o day cu de loi nem ra. */}
+      {proposeFor ? (
+        <PriceProposalSheet
+          visible
+          onClose={() => setProposeFor(null)}
+          onSubmit={async (amountVnd, note) => {
+            await createPriceProposal(proposeFor.id, amountVnd, note || undefined)
+            toast.success(`Đã gửi đề xuất ${formatVnd(amountVnd)} tới ${proposeFor.name}.`)
+            await loadDetail()
+          }}
+        />
+      ) : null}
+      {historyFor ? (
+        <PriceHistoryModal
+          visible
+          applicationId={historyFor.id}
+          taskerName={historyFor.name}
+          onClose={() => setHistoryFor(null)}
+        />
+      ) : null}
+
+      {topUp ? (
+        <PayOSCheckoutModal
+          url={topUp.url}
+          amount={topUp.amount}
+          successNote="Khoản phát sinh đã được ghi nhận và giữ trên hệ thống cùng với giá đã chốt. Quay lại ứng dụng, số tiền sẽ tự cập nhật trong vài giây."
+          onClose={() => { setTopUp(null); void loadDetail() }}
+        />
+      ) : null}
     </SafeAreaView>
   )
 }
@@ -702,7 +928,16 @@ function PosterPaymentCard({ assigned, summary, fallbackAmount, busyId, onTopUp,
           <>
             <View style={styles.dashed} />
             <MoneyLine label="Giá đã chốt · đã lưu trên hệ thống" value={formatVnd(summary.feeBaseAmount)} />
-            <MoneyLine label="Phát sinh đã đồng ý" value={`+${formatVnd(summary.approvedExtraTotal)}`} />
+            {/* Chi batch da XAC NHAN GIA THUC TE moi cong vao tong (mo hinh khoang gia, 2026-10-31) -
+                batch moi duoc duyet khoang gia van dang cho Tasker mua & xac nhan, hien rieng ben duoi. */}
+            <MoneyLine label="Phát sinh đã xác nhận giá" value={`+${formatVnd(summary.confirmedExtraTotal)}`} />
+            {summary.approvedBatches.map((b) => (
+              <MoneyLine
+                key={b.id}
+                label={`Đợt ${b.batchNo} · đã duyệt khoảng giá, chờ tasker xác nhận`}
+                value={`+${formatVnd(b.totalMinAmount)} – ${formatVnd(b.totalMaxAmount)}`}
+              />
+            ))}
             {assigned ? (
               <>
                 <View style={styles.hairline} />
@@ -724,15 +959,18 @@ function PosterPaymentCard({ assigned, summary, fallbackAmount, busyId, onTopUp,
             <Text style={styles.sectionLabel}>{`Đợt phát sinh ${pending.batchNo} đang chờ bạn duyệt`}</Text>
             {pending.note ? <Text style={styles.bodyText}>{pending.note}</Text> : null}
             {pending.items.map((it) => (
-              <MoneyLine key={it.id} label={it.name} value={formatVnd(it.amount)} />
+              <MoneyLine key={it.id} label={it.name} value={`${formatVnd(it.minAmount)} – ${formatVnd(it.maxAmount)}`} />
             ))}
-            <MoneyLine label="Tổng đợt này" value={formatVnd(pending.totalAmount)} strong />
+            <MoneyLine label="Tổng đợt này" value={`${formatVnd(pending.totalMinAmount)} – ${formatVnd(pending.totalMaxAmount)}`} strong />
+            <Text style={styles.muted}>
+              Đây là khoảng giá — tasker sẽ đi mua rồi xác nhận giá thực tế (kèm hoá đơn) trong khoảng này.
+            </Text>
             <View style={styles.actions}>
               <View style={{ flex: 1 }}>
                 <Button variant="secondary" onPress={() => onReject(pending.id)} disabled={busyId !== null}>Từ chối</Button>
               </View>
               <View style={{ flex: 1 }}>
-                <Button onPress={() => onApprove(pending.id)} loading={busyId === pending.id} disabled={busyId !== null}>Đồng ý</Button>
+                <Button onPress={() => onApprove(pending.id)} loading={busyId === pending.id} disabled={busyId !== null}>Đồng ý khoảng giá</Button>
               </View>
             </View>
           </View>
@@ -810,6 +1048,9 @@ const styles = StyleSheet.create({
   chooseCol: { flex: 1.5 },
   barItem: { flex: 1 },
   proposalBox: { gap: spacing.sp3 },
+  negotiateRow: { flexDirection: 'row', gap: spacing.sp3 },
+  // Loi moi da qua han phan hoi - doi mau dong "Han phan hoi" sang canh bao (khop clay-500 web).
+  overdueText: { color: colors.danger },
   moneyLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sp3 },
   moneyValue: { fontFamily: typography.fontSemibold, fontSize: typography.body.fontSize, lineHeight: typography.body.lineHeight, color: colors.textBody },
   moneyStrong: { fontFamily: typography.fontBold, fontSize: typography.body.fontSize, lineHeight: typography.body.lineHeight, color: colors.moneyStrong, fontVariant: ['tabular-nums'] },

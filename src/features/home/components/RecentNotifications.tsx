@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, Alert as RNAlert, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { Feather } from '@expo/vector-icons'
 import { getNotifications, getUnreadCount, markAsRead } from '../../../api/notifications'
 import type { NotificationItemResponse } from '../../../api/notifications'
 import { SectionHeader } from '../../../components/SectionHeader'
+import { confirmAlert } from '../../../stores/confirmStore'
 import { keepMoneyTogether } from '../../../utils/textWrap'
 import { useAuthStore } from '../../../stores/authStore'
 import { useNotificationStore } from '../../../stores/notificationStore'
@@ -52,7 +53,7 @@ export function RecentNotifications({ refreshKey = 0 }: { refreshKey?: number })
       if (!target) return
       if (target.role && target.role !== activeRole) {
         if (!session?.account.roles.includes(target.role)) {
-          RNAlert.alert('Không mở được thông báo', `Thông báo này dành cho vai trò ${ROLE_LABEL[target.role]}, tài khoản của bạn chưa có vai trò này.`)
+          confirmAlert('Không mở được thông báo', `Thông báo này dành cho vai trò ${ROLE_LABEL[target.role]}, tài khoản của bạn chưa có vai trò này.`)
           return
         }
         useNotificationStore.getState().setPendingTarget(target)

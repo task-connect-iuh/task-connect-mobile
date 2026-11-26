@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ActivityIndicator, Alert as RNAlert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { confirmDespiteScheduleConflict } from '../../../utils/scheduleConflict'
@@ -8,16 +8,15 @@ import type { NotificationType } from '../../../api/notifications'
 import { useNotificationRefresh } from '../../../hooks/useNotificationRefresh'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Feather } from '@expo/vector-icons'
-import { applyFromInquiry, getMyApplications, withdrawApplication } from '../../../api/tasks'
+import { acceptInvite, applyFromInquiry, declineInvite, getMyApplications, withdrawApplication } from '../../../api/tasks'
 import type { MyApplicationResponse } from '../../../api/tasks'
 import { getMyPlatformFeeObligations } from '../../../api/booking'
 import type { MyPlatformFeeObligation } from '../../../api/booking'
-import { acceptInvite, declineInvite, getMyInvites } from '../../../api/matching'
-import type { MyInviteResponse, TaskerInviteStatus } from '../../../api/matching'
 import { getSystemParameters } from '../../../api/systemParameters'
 import { ApiError } from '../../../api/client'
 import { Alert } from '../../../components/Alert'
 import { toast } from '../../../stores/toastStore'
+import { confirmAlert } from '../../../stores/confirmStore'
 import { useBankLinked } from '../../../hooks/useBankLinked'
 import { BankLinkNotice } from '../../../components/BankLinkNotice'
 import { Badge } from '../../../components/Badge'
@@ -36,7 +35,7 @@ import {
   formatBudget, formatVnd, formatWeekdayTime, isAccepted, isApplicationDimmed, isDone, isEnded, isMatching,
   isAcceptedNeedsAction, isPendingReconfirm, matchesEndedReason, rescheduleNoticeText,
 } from '../applicationStatus'
-import type { EndedReason, StatusTone } from '../applicationStatus'
+import type { EndedReason } from '../applicationStatus'
 import { LifecycleTracker } from '../../../components/LifecycleTracker'
 import { useJobsBadgeStore } from '../../../stores/jobsBadgeStore'
 
@@ -66,33 +65,24 @@ const EMPTY_TEXT: Record<JobTab, string> = {
   ended: 'Không có việc bị huỷ hoặc từ chối.',
 }
 
-const INVITE_STATUS_LABEL: Record<TaskerInviteStatus, string> = {
-  PENDING: 'Chờ bạn phản hồi',
-  ACCEPTED: 'Đã nhận lời mời',
-  DECLINED: 'Đã từ chối',
-  EXPIRED: 'Đã hết hạn',
-}
-const INVITE_STATUS_TONE: Record<TaskerInviteStatus, StatusTone> = {
-  PENDING: 'info',
-  ACCEPTED: 'success',
-  DECLINED: 'neutral',
-  EXPIRED: 'neutral',
-}
-
-type ListItem =
-  | { kind: 'application', data: MyApplicationResponse }
-  | { kind: 'invite', data: MyInviteResponse }
-
 /**
  * Tab "Cong viec" cua Tasker - tuong ung "Viec cua toi" (TaskerJobsPage.tsx) tren web: 5 tab
- * Dang ghep viec/Can ban xu ly/Da nhan/Da xong/Huy & tu choi, ket hop don ung tuyen + loi moi
- * (module Matching) + de xuat doi gio dang cho tra loi. Khac web co chu y: bo cot rail phai (lich
- * sap toi/thu nhap - vi vi chua kha dung) nhung giu canh bao trung gio; "Ung tuyen lai"/mo trang
- * duyet viec tu the loi moi chua co vi mobile chua co man duyet viec trong stack Tasker.
+ * Dang ghep viec/Can ban xu ly/Da nhan/Da xong/Huy & tu choi, ket hop don ung tuyen + de xuat doi
+ * gio dang cho tra loi. Tu 2026-11-16 (hop nhat luong "Poster moi Tasker" ve module Task) loi moi
+ * truc tiep KHONG con la 1 nguon du lieu rieng (truoc day goi getMyInvites() cua module Matching) -
+ * no la mot don ung tuyen binh thuong voi status=INVITED trong chinh getMyApplications(), nen
+ * khong can gop/merge 2 danh sach nua, chi can applicationStatus.ts (isMatching/isEnded/...) xu ly
+ * dung status nay. Khac web co chu y: bo cot rail phai (lich sap toi/thu nhap - vi vi chua kha
+ * dung) nhung giu canh bao trung gio; "Ung tuyen lai"/mo trang duyet viec tu the loi moi chua co vi
+ * mobile chua co man duyet viec trong stack Tasker.
  */
-// Loai push lam doi danh sach don/loi moi cua Tasker - nhu JOBS_REFRESH_TYPES cua TaskerJobsPage.tsx (web).
+// Loai push lam doi danh sach don cua Tasker - nhu JOBS_REFRESH_TYPES cua TaskerJobsPage.tsx (web).
+// Doi ten tien to 2026-11-16 (hop nhat luong moi): TASK_INVITE_* khop dung backend, them 2 gia tri
+// con thieu EXPIRED/REVOKED - thieu 2 loai nay thi Tasker dang mo san danh sach se khong tu cap
+// nhat khi Poster thu hoi loi moi hoac loi moi tu het han.
 const JOBS_REFRESH_TYPES = new Set<NotificationType>([
-  'TASKER_INVITE_RECEIVED', 'TASK_ASSIGNED', 'TASK_CANCELLED', 'TASK_EXPIRED', 'TASK_OVERDUE_APPLICANT', 'TASK_TIME_CHANGED_NEEDS_RECONFIRM',
+  'TASK_INVITE_RECEIVED', 'TASK_INVITE_EXPIRED', 'TASK_INVITE_REVOKED',
+  'TASK_ASSIGNED', 'TASK_CANCELLED', 'TASK_EXPIRED', 'TASK_OVERDUE_APPLICANT', 'TASK_TIME_CHANGED_NEEDS_RECONFIRM',
   'TASK_APPLICATION_REJECTED', 'TASK_APPLICATION_REJECTED_AUTO', 'TASK_APPLICATION_REJECTED_BY_ADMIN',
   'BOOKING_COMPLETED', 'PAYMENT_RELEASED', 'TASK_CLOSED',
 ])
@@ -102,7 +92,6 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
   const [endedReason, setEndedReason] = useState<EndedReason>('all')
   const [q, setQ] = useState('')
   const [applications, setApplications] = useState<MyApplicationResponse[] | null>(null)
-  const [invites, setInvites] = useState<MyInviteResponse[]>([])
   // Nghia vu phi nen tang chua nop (luong tra tien mat) - viec con no thuoc tab "Can ban xu ly" (2026-11-08, dong bo web).
   const [feeObligations, setFeeObligations] = useState<MyPlatformFeeObligation[]>([])
   const [platformFeeRate, setPlatformFeeRate] = useState<number | null>(null)
@@ -115,7 +104,7 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
   const { bankMissing } = useBankLinked()
 
   const load = useCallback(async () => {
-    const [apps, inv, fees] = await Promise.allSettled([getMyApplications(), getMyInvites(), getMyPlatformFeeObligations()])
+    const [apps, fees] = await Promise.allSettled([getMyApplications(), getMyPlatformFeeObligations()])
     // Loi API phi nen tang chi mat dong nhac, khong chan trang.
     if (fees.status === 'fulfilled') setFeeObligations(fees.value)
     if (apps.status === 'fulfilled') {
@@ -124,8 +113,6 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
     } else {
       setError(apps.reason instanceof ApiError ? apps.reason.message : 'Không tải được danh sách việc.')
     }
-    // Loi moi hong khong chan trang - chi mat phan tuong ung (giong web).
-    if (inv.status === 'fulfilled') setInvites(inv.value)
   }, [])
 
   // Tai lai moi lan quay lai tab (vd sau khi rut/xac nhan o man chi tiet hoac tra loi trong chat).
@@ -160,8 +147,9 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
   const accepted = useMemo(() => apps.filter(isAccepted), [apps])
   const acceptedOngoing = useMemo(() => accepted.filter((a) => !isDone(a)), [accepted])
   const done = useMemo(() => accepted.filter(isDone), [accepted])
+  // isMatching() da bao gom status INVITED (xem WAITING_STATUSES trong applicationStatus.ts) nen
+  // loi moi truc tiep tu nhien xuat hien o day, khong can merge rieng nhu truoc 2026-11-16.
   const matchingApps = useMemo(() => apps.filter(isMatching), [apps])
-  const matchingInvites = useMemo(() => invites.filter((i) => i.status === 'PENDING' || i.status === 'ACCEPTED'), [invites])
   const needsActionAll = useMemo(
     () => [...apps.filter(isPendingReconfirm), ...accepted.filter((a) => isAcceptedNeedsAction(a) || feeObligationOf(a, feeObligations) != null)],
     [apps, accepted, feeObligations],
@@ -171,20 +159,19 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
     if (applications) useJobsBadgeStore.getState().setNeedsActionCount(needsActionAll.length)
   }, [applications, needsActionAll])
   const endedApps = useMemo(() => apps.filter(isEnded), [apps])
-  const endedInvites = useMemo(() => invites.filter((i) => i.status === 'DECLINED' || i.status === 'EXPIRED'), [invites])
   const clashes = useMemo(() => findScheduleClashes(acceptedOngoing, conflictWindowMinutes), [acceptedOngoing, conflictWindowMinutes])
 
   const counts: Record<JobTab, number> = {
-    matching: matchingApps.length + matchingInvites.length,
+    matching: matchingApps.length,
     needsAction: needsActionAll.length,
     accepted: acceptedOngoing.length,
     done: done.length,
-    ended: endedApps.length + endedInvites.length,
+    ended: endedApps.length,
   }
 
-  const items = useMemo<ListItem[]>(() => {
+  const items = useMemo<MyApplicationResponse[]>(() => {
     const needle = q.trim().toLowerCase()
-    const byQuery = <T extends { taskTitle: string }>(list: T[]) => (
+    const byQuery = (list: MyApplicationResponse[]) => (
       needle ? list.filter((x) => x.taskTitle.toLowerCase().includes(needle)) : list
     )
     const appsByTab = tab === 'needsAction' ? needsActionAll
@@ -192,20 +179,15 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
       : tab === 'done' ? done
       : tab === 'matching' ? matchingApps
       : endedApps.filter((a) => matchesEndedReason(a, endedReason))
-    // Loi moi chi xuat hien o 2 tab matching/ended (xem InviteRow ben web).
-    const invitesByTab = tab === 'matching' ? matchingInvites
-      : tab === 'ended' && (endedReason === 'all' || endedReason === 'invite') ? endedInvites
-      : []
-    const appItems = byQuery(appsByTab)
-      .sort((a, b) => Number(isApplicationDimmed(a)) - Number(isApplicationDimmed(b)))
-      .map((data): ListItem => ({ kind: 'application', data }))
-    const inviteItems = byQuery(invitesByTab).map((data): ListItem => ({ kind: 'invite', data }))
-    const merged = [...appItems, ...inviteItems]
+    const filtered = byQuery(appsByTab)
+    // 2 tab "matching"/"ended" sap theo createdAt moi nhat truoc (giu dung thu tu da dung tu khi
+    // loi moi con la the rieng tron chung vao danh sach nay); cac tab con lai day don da ket thuc
+    // xuong cuoi - khop dung logic shownApplications cua TaskerJobsPage.tsx (web).
     if (tab === 'matching' || tab === 'ended') {
-      merged.sort((x, y) => new Date(y.data.createdAt).getTime() - new Date(x.data.createdAt).getTime())
+      return [...filtered].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     }
-    return merged
-  }, [tab, endedReason, q, needsActionAll, acceptedOngoing, done, matchingApps, endedApps, matchingInvites, endedInvites])
+    return [...filtered].sort((a, b) => Number(isApplicationDimmed(a)) - Number(isApplicationDimmed(b)))
+  }, [tab, endedReason, q, needsActionAll, acceptedOngoing, done, matchingApps, endedApps])
 
   const runAction = useCallback(async (id: string, fn: () => Promise<unknown>, fallback: string, success?: string) => {
     setBusyId(id)
@@ -221,7 +203,7 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
   }, [load])
 
   const confirmWithdraw = (a: MyApplicationResponse) => {
-    RNAlert.alert(
+    confirmAlert(
       'Rút ứng tuyển việc này?',
       'Người đăng việc sẽ không còn thấy bạn trong danh sách ứng viên. Bạn có thể ứng tuyển lại nếu việc vẫn đang mở.',
       [
@@ -293,7 +275,7 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
             </ScrollView>
           ) : null}
 
-          {bankMissing && items.some((it) => (it.kind === 'invite' ? it.data.status === 'PENDING' : it.data.status === 'INQUIRING' && it.data.taskStatus === 'OPEN')) ? (
+          {bankMissing && apps.some((a) => (a.status === 'INVITED' && a.taskStatus === 'OPEN') || (a.status === 'INQUIRING' && a.taskStatus === 'OPEN')) ? (
             <BankLinkNotice title="Cần liên kết tài khoản ngân hàng để ứng tuyển hoặc nhận lời mời" />
           ) : null}
 
@@ -304,38 +286,41 @@ export function TaskerMyJobsScreen({ navigation }: Props) {
               message={q.trim() ? 'Không có việc nào khớp từ khoá tìm kiếm.' : EMPTY_TEXT[tab]}
             />
           ) : (
-            items.map((item) => (item.kind === 'application' ? (
+            items.map((app) => (
               <ApplicationCard
-                key={item.data.applicationId}
-                app={item.data}
+                key={app.applicationId}
+                app={app}
                 platformFeeRate={platformFeeRate}
-                feeObligation={feeObligationOf(item.data, feeObligations)}
-                busy={busyId === item.data.applicationId}
+                feeObligation={feeObligationOf(app, feeObligations)}
+                busy={busyId === app.applicationId}
                 bankMissing={bankMissing}
-                onOpen={() => navigation.navigate('TaskerMyJobDetail', { applicationId: item.data.applicationId })}
-                onChat={() => navigation.navigate('ChatDetail', { applicationId: item.data.applicationId })}
-                onWithdraw={() => confirmWithdraw(item.data)}
+                onOpen={() => navigation.navigate('TaskerMyJobDetail', { applicationId: app.applicationId })}
+                onChat={() => navigation.navigate('ChatDetail', { applicationId: app.applicationId })}
+                onWithdraw={() => confirmWithdraw(app)}
                 onApplyFromInquiry={() => void (async () => {
                   // Canh bao mem trung gio truoc khi chuyen don INQUIRING -> PENDING.
-                  if (!(await confirmDespiteScheduleConflict(item.data.taskId))) return
+                  if (!(await confirmDespiteScheduleConflict(app.taskId))) return
                   await runAction(
-                    item.data.applicationId,
-                    () => applyFromInquiry(item.data.taskId, item.data.applicationId),
+                    app.applicationId,
+                    () => applyFromInquiry(app.taskId, app.applicationId),
                     'Gửi ứng tuyển thất bại, thử lại sau.',
                     'Đã gửi ứng tuyển.',
                   )
                 })()}
+                onAcceptInvite={() => void runAction(
+                  app.applicationId,
+                  () => acceptInvite(app.taskId, app.applicationId),
+                  'Nhận lời mời thất bại, thử lại sau.',
+                  `Đã nhận lời mời cho việc "${app.taskTitle}". Chờ người đăng xác nhận chọn bạn.`,
+                )}
+                onDeclineInvite={() => void runAction(
+                  app.applicationId,
+                  () => declineInvite(app.taskId, app.applicationId),
+                  'Từ chối lời mời thất bại, thử lại sau.',
+                  'Đã từ chối lời mời này.',
+                )}
               />
-            ) : (
-              <InviteCard
-                key={item.data.inviteId}
-                invite={item.data}
-                busy={busyId === item.data.inviteId}
-                bankMissing={bankMissing}
-                onAccept={() => void runAction(item.data.inviteId, () => acceptInvite(item.data.taskId, item.data.inviteId), 'Chấp nhận lời mời thất bại, thử lại sau.', `Đã nhận lời mời cho việc "${item.data.taskTitle}".`)}
-                onDecline={() => void runAction(item.data.inviteId, () => declineInvite(item.data.taskId, item.data.inviteId), 'Từ chối lời mời thất bại, thử lại sau.', 'Đã từ chối lời mời này.')}
-              />
-            )))
+            ))
           )}
         </View>
       </ScrollView>
@@ -377,6 +362,22 @@ function PayoutBlock({ base, feeRate }: { base: number | null, feeRate: number |
   )
 }
 
+/**
+ * "còn 5 giờ 20 phút" - thoi gian con lai cua 1 loi moi truc tiep (expiresAt cua don INVITED, do
+ * BE tinh tu invite_expiry_hours trong system_parameters nen man nay KHONG hardcode so gio). Tra
+ * null khi khong co han hoac da qua han (luc do tien trinh quet se doi sang INVITE_EXPIRED) - port
+ * tu TaskerJobsPage.tsx (web).
+ */
+function formatInviteRemaining(expiresAt: string | null): string | null {
+  if (!expiresAt) return null
+  const remainMinutes = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 60000)
+  if (remainMinutes <= 0) return null
+  const hours = Math.floor(remainMinutes / 60)
+  const minutes = remainMinutes % 60
+  if (hours === 0) return `còn ${minutes} phút`
+  return minutes === 0 ? `còn ${hours} giờ` : `còn ${hours} giờ ${minutes} phút`
+}
+
 interface ApplicationCardProps {
   app: MyApplicationResponse
   platformFeeRate: number | null
@@ -387,13 +388,18 @@ interface ApplicationCardProps {
   onChat: () => void
   onWithdraw: () => void
   onApplyFromInquiry: () => void
-  /** Chua co tai khoan ngan hang VERIFIED - khoa nut Ung tuyen (BE chan, xem useBankLinked). */
+  /** Chap nhan/tu choi loi moi truc tiep (status INVITED) - them 2026-11-16, truoc do loi moi la 1 the rieng (InviteCard). */
+  onAcceptInvite: () => void
+  onDeclineInvite: () => void
+  /** Chua co tai khoan ngan hang VERIFIED - khoa nut Ung tuyen/Nhan loi moi (BE chan, xem useBankLinked). */
   bankMissing: boolean
 }
 
 /** The 1 don ung tuyen - phong theo ApplicationRow (web): badge + chu thich, tieu de, meta, so tien
  *  "Ban nhan duoc", LifecycleTracker, thong bao doi gio/de xuat gia/cho phan hoi, hang nut hanh dong. */
-function ApplicationCard({ app, platformFeeRate, feeObligation, busy, bankMissing, onOpen, onChat, onWithdraw, onApplyFromInquiry }: ApplicationCardProps) {
+function ApplicationCard({
+  app, platformFeeRate, feeObligation, busy, bankMissing, onOpen, onChat, onWithdraw, onApplyFromInquiry, onAcceptInvite, onDeclineInvite,
+}: ApplicationCardProps) {
   const dimmed = isApplicationDimmed(app)
   const badge = applicationStatusBadge(app)
   const hint = applicationMatchingHint(app)
@@ -404,6 +410,11 @@ function ApplicationCard({ app, platformFeeRate, feeObligation, busy, bankMissin
   const callPhase = useCallStore((state) => state.phase)
   // Don trung qua "Chon nguoi nay" khong chuyen ACCEPTED (gia tri legacy, xem isAccepted()) - chi dua vao bookingStatus.
   const showCall = isCallWindowOpen(app.bookingStatus, app.taskScheduledAt, startMovingLeadMinutes)
+  // Loi moi truc tiep dang cho chinh Tasker tra loi - chi khi viec con OPEN va chua co booking
+  // (viec da giao/huy thi loi moi khong con y nghia du status chua kip doi) - khop openInvite cua
+  // TaskerJobsPage.tsx (web).
+  const openInvite = app.status === 'INVITED' && app.taskStatus === 'OPEN' && !app.hasBooking
+  const inviteRemaining = openInvite ? formatInviteRemaining(app.expiresAt) : null
 
   const notices: { key: string, at: string, tone: 'warning' | 'info', text: string }[] = []
   if (app.status === 'TIME_CHANGED_NEEDS_RECONFIRM' && app.taskStatus === 'OPEN' && app.timeChangePending && app.timeChangedAt) {
@@ -467,8 +478,25 @@ function ApplicationCard({ app, platformFeeRate, feeObligation, busy, bankMissin
 
       {step != null ? <LifecycleTracker current={step} compact /> : null}
 
+      {/* message cua don do POSTER tao (loi moi truc tiep) la loi nhan cua NGUOI DANG, khong phai
+          cua Tasker - doi nhan theo initiatedBy thay vi luon ghi "Lời nhắn của bạn" (sua 2026-11-16,
+          truoc do man nay luon ghi sai la loi nhan cua Tasker ke ca voi don loai moi). */}
       {app.message ? (
-        <Text style={styles.message}>Lời nhắn của bạn: <Text style={styles.messageBody}>{app.message}</Text></Text>
+        <Text style={styles.message}>
+          {app.initiatedBy === 'POSTER'
+            ? `Lời nhắn của ${app.posterName ?? 'người đăng việc'}: `
+            : 'Lời nhắn của bạn: '}
+          <Text style={styles.messageBody}>{app.message}</Text>
+        </Text>
+      ) : null}
+
+      {/* Banner loi moi truc tiep dang cho tra loi - nut hanh dong that nam o hang nut duoi the. */}
+      {openInvite ? (
+        <Alert tone="info" title={`${app.posterName ?? 'Người đăng việc'} mời bạn nhận việc này.`}>
+          {inviteRemaining
+            ? `Bạn ${inviteRemaining} để phản hồi, sau đó lời mời tự hết hạn.`
+            : 'Phản hồi sớm để không mất lượt - lời mời sẽ tự hết hạn.'}
+        </Alert>
       ) : null}
 
       {noticeLines.length > 0 ? (
@@ -513,6 +541,19 @@ function ApplicationCard({ app, platformFeeRate, feeObligation, busy, bankMissin
             </Button>
           </View>
         ) : null}
+        {openInvite ? (
+          // Chap nhan loi moi CHI tao ung vien PENDING, Poster van phai bam "Chon nguoi nay" + chon
+          // phuong thuc thanh toan moi thanh giao viec that (chot 2026-11-16) - nen noi "nhan loi
+          // moi", tranh hua la da co viec (khop ApplicationRow ben web).
+          <View style={styles.actionRow}>
+            <View style={styles.actionHalf}>
+              <Button onPress={onAcceptInvite} loading={busy} disabled={bankMissing}>Nhận lời mời</Button>
+            </View>
+            <View style={styles.actionHalf}>
+              <Button variant="secondary" onPress={onDeclineInvite} disabled={busy}>Từ chối</Button>
+            </View>
+          </View>
+        ) : null}
         {canApply ? (
           <View style={styles.actionBtn}>
             <Button onPress={onApplyFromInquiry} loading={busy} disabled={bankMissing}>Ứng tuyển</Button>
@@ -525,61 +566,6 @@ function ApplicationCard({ app, platformFeeRate, feeObligation, busy, bankMissin
         ) : null}
       </View>
     </Pressable>
-  )
-}
-
-interface InviteCardProps {
-  invite: MyInviteResponse
-  busy: boolean
-  onAccept: () => void
-  /** Chua co tai khoan ngan hang VERIFIED - khoa nut Chap nhan (BE chan, xem useBankLinked). */
-  bankMissing: boolean
-  onDecline: () => void
-}
-
-/** The loi moi Poster chu dong gui (module Matching) - phong theo InviteRow (web). */
-function InviteCard({ invite, busy, bankMissing, onAccept, onDecline }: InviteCardProps) {
-  const pending = invite.status === 'PENDING'
-  const ended = invite.status === 'DECLINED' || invite.status === 'EXPIRED'
-  return (
-    <View style={[styles.card, ended && styles.cardDimmed]}>
-      <View style={styles.badgeRow}>
-        <Badge tone={pending ? 'success' : INVITE_STATUS_TONE[invite.status]}>
-          {pending ? 'Đang ghép việc' : INVITE_STATUS_LABEL[invite.status]}
-        </Badge>
-        <Badge tone="neutral">Bạn được mời</Badge>
-      </View>
-
-      <View style={styles.titleRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.category}>{invite.categoryName}</Text>
-          <Text style={styles.title} numberOfLines={2}>{invite.taskTitle}</Text>
-        </View>
-        <View style={styles.payout}>
-          <Text style={styles.payoutLabel}>Ngân sách</Text>
-          <Text style={styles.payoutValue}>{formatBudget(invite.taskBudgetAmount)}</Text>
-        </View>
-      </View>
-
-      <View style={styles.meta}>
-        <MetaItem icon="clock" text={invite.taskScheduledAt ? formatWeekdayTime(invite.taskScheduledAt) : 'Thời gian thoả thuận'} />
-        <MetaItem icon="user" text={invite.posterName ?? 'Người đăng việc'} />
-        <MetaItem icon="map-pin" text={invite.taskAddressText} />
-      </View>
-
-      {pending ? <LifecycleTracker current={1} compact /> : null}
-
-      {pending ? (
-        <Alert tone="info" title={`${invite.posterName ?? 'Người đăng việc'} mời bạn nhận việc này.`} />
-      ) : null}
-
-      {pending ? (
-        <View style={styles.actions}>
-          <View style={styles.actionBtn}><Button onPress={onAccept} loading={busy} disabled={bankMissing}>Chấp nhận</Button></View>
-          <View style={styles.actionBtn}><Button variant="secondary" onPress={onDecline} disabled={busy}>Từ chối</Button></View>
-        </View>
-      ) : null}
-    </View>
   )
 }
 
@@ -644,7 +630,7 @@ const styles = StyleSheet.create({
   messageBody: { color: colors.textBody },
   actions: { gap: spacing.sp2, paddingTop: spacing.sp3, borderTopWidth: 1, borderTopColor: colors.borderSubtle },
   actionBtn: {},
-  // Hang 2 nut ngang nhau (Nhan tin / Goi dien).
+  // Hang 2 nut ngang nhau (Nhan tin / Goi dien, hoac Nhan loi moi / Tu choi).
   actionRow: { flexDirection: 'row', gap: spacing.sp2 },
   actionHalf: { flex: 1 },
 })

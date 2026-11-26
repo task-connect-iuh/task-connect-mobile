@@ -13,7 +13,8 @@ import {
   type ChatApplicationStatusResponse, type ChatInboxItemResponse, type ChatMessageResponse, type ChatMessageType,
 } from '../../../api/chat'
 import {
-  approveExtraCostBatch, checkCandidateSelectable, confirmApplication, getExtraCostSummary, getPosterTask, rejectApplication, rejectExtraCostBatch,
+  approveExtraCostBatch, checkCandidateSelectable, confirmApplication, confirmExtraCostPrice, getExtraCostSummary,
+  getPosterTask, rejectApplication, rejectExtraCostBatch,
   submitExtraCostBatch, topUpExtraCostEscrow, withdrawExtraCostBatch,
   type ExtraCostMoneySummaryResponse, type PaymentMethod,
 } from '../../../api/poster'
@@ -31,6 +32,7 @@ import { Badge } from '../../../components/Badge'
 import { Button } from '../../../components/Button'
 import { KeyboardSafeView } from '../../../components/KeyboardSafeView'
 import { PriceHistoryModal } from '../../poster/components/PriceHistoryModal'
+import { PayOSCheckoutModal } from '../../payment/PayOSCheckoutModal'
 import { useChatSocket } from '../../../hooks/useChatSocket'
 import { useAuthStore } from '../../../stores/authStore'
 import { useChatStore } from '../../../stores/chatStore'
@@ -51,8 +53,8 @@ import { confirmDespiteScheduleConflict } from '../../../utils/scheduleConflict'
 import { TaskQuickView, type TaskQuickViewData } from '../components/TaskQuickView'
 import { PrivateNoteSheet } from '../components/PrivateNoteSheet'
 import {
-  ConfirmSheet, ExtraCostSheet, MessageActionsSheet, PaymentMethodSheet, PriceProposalSheet, RescheduleSheet,
-  TaskEditDiffSheet,
+  ConfirmExtraCostPriceSheet, ConfirmSheet, ExtraCostSheet, MessageActionsSheet, PaymentMethodSheet,
+  PriceProposalSheet, RescheduleSheet, TaskEditDiffSheet, WithdrawExtraCostReasonSheet,
 } from '../components/ChatSheets'
 
 const TERMINAL: TaskApplicationStatus[] = ['WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'CANCELLED']
@@ -131,6 +133,11 @@ export function ChatDetailScreen({ route }: Props) {
   const [priceOpen, setPriceOpen] = useState(false)
   const [rescheduleOpen, setRescheduleOpen] = useState(false)
   const [extraOpen, setExtraOpen] = useState(false)
+  // Phien PayOS "Nap" chi phi phat sinh dang mo (url + so tien con thieu) - xem payExtraCost().
+  const [topUp, setTopUp] = useState<{ url: string, amount: number } | null>(null)
+  // Batch dang mo sheet "Xac nhan gia thuc te" / "Huy khoan nay" (mo hinh khoang gia, 2026-10-31).
+  const [confirmPriceBatchId, setConfirmPriceBatchId] = useState<string | null>(null)
+  const [withdrawReasonBatchId, setWithdrawReasonBatchId] = useState<string | null>(null)
   const [payOpen, setPayOpen] = useState(false)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
   const [diffFor, setDiffFor] = useState<string | null>(null)
@@ -465,6 +472,26 @@ export function ChatDetailScreen({ route }: Props) {
   const extraAct = (fn: () => Promise<ExtraCostMoneySummaryResponse>, okMsg: string) =>
     run(async () => { setExtra(await fn()); await refetchMessages(); say(okMsg) }, 'Thao tác không thành công.')
 
+  /**
+   * "Thanh toan {deltaNeeded}" trong khoi tien cua chat - topUpExtraCostEscrow() tra ve checkoutUrl
+   * cua phien PayOS vua tao cho phan chenh lech; truoc 2026-11-25 cho nay chi setExtra roi bao "Da
+   * thanh toan." nen Poster bam khong thay gi xay ra va cung chua tra dong nao. Mo WebView PayOS
+   * trong app (PayOSCheckoutModal) va chi tai lai summary khi dong - khong tu ket luan da tra.
+   */
+  const payExtraCost = () =>
+    run(async () => {
+      const summary = await topUpExtraCostEscrow(applicationId)
+      setExtra(summary)
+      if (summary.checkoutUrl) setTopUp({ url: summary.checkoutUrl, amount: summary.deltaNeeded })
+      else if (summary.deltaNeeded <= 0) say('Khoản phát sinh đã được thanh toán đủ.')
+      else say('Chưa tạo được link thanh toán, thử lại sau.', 'danger')
+    }, 'Thanh toán thất bại, thử lại sau.')
+
+  // DTO cua the chat (ExtraCostBatchCard) KHONG mang id tung khoan - phai lay ExtraCostBatch day du
+  // tu extra.approvedBatches de mo 2 sheet duoi (xac nhan gia / huy co ly do), giong web InboxPage.
+  const confirmPriceBatch = extra?.approvedBatches.find((b) => b.id === confirmPriceBatchId) ?? null
+  const withdrawReasonBatch = extra?.approvedBatches.find((b) => b.id === withdrawReasonBatchId) ?? null
+
   // ---------- Hien thi ----------
 
   const renderItem = ({ item: m }: { item: ChatMessageResponse }) => {
@@ -534,6 +561,8 @@ export function ChatDetailScreen({ route }: Props) {
             onApprove={() => extraAct(() => approveExtraCostBatch(applicationId, m.extraCostBatch!.id), 'Đã đồng ý khoản chi phí phát sinh.')}
             onReject={() => extraAct(() => rejectExtraCostBatch(applicationId, m.extraCostBatch!.id), 'Đã từ chối khoản chi phí phát sinh.')}
             onWithdraw={() => extraAct(() => withdrawExtraCostBatch(applicationId, m.extraCostBatch!.id), 'Đã thu hồi khoản chi phí phát sinh.')}
+            onOpenConfirmPrice={() => setConfirmPriceBatchId(m.extraCostBatch!.id)}
+            onOpenWithdrawReason={() => setWithdrawReasonBatchId(m.extraCostBatch!.id)}
           />
         )
       default:
@@ -623,18 +652,25 @@ export function ChatDetailScreen({ route }: Props) {
                   Việc này trả tiền mặt trực tiếp — hệ thống không giữ đồng nào. Sau khi người đăng xác nhận hoàn tất, tasker tự nộp phí nền tảng cho TaskConnect.
                 </Text>
               )}
-              {extra && (extra.approvedBatches.length > 0 || extra.pendingBatch) && (
+              {/* Chi batch CONFIRMED moi cong vao requiredTotal (mo hinh khoang gia + xac nhan gia
+                  thuc te, 2026-10-31) - approvedBatches/pendingBatch chi hien KHOANG gia de tham khao. */}
+              {extra && (extra.confirmedBatches.length > 0 || extra.approvedBatches.length > 0 || extra.pendingBatch) && (
                 <>
+                  {extra.confirmedBatches.map((b) => (
+                    <MoneyRow key={b.id} label={`Chi phí phát sinh #${b.batchNo}`} value={`+${formatVnd(b.totalAmount ?? 0)}`} />
+                  ))}
                   {extra.approvedBatches.map((b) => (
-                    <MoneyRow key={b.id} label={`Chi phí phát sinh #${b.batchNo}`} value={`+${formatVnd(b.totalAmount)}`} />
+                    <MoneyRow key={b.id} label={`Đã duyệt khoảng giá #${b.batchNo} · chờ xác nhận`}
+                      value={`+${formatVnd(b.totalMinAmount)} – ${formatVnd(b.totalMaxAmount)}`} />
                   ))}
                   {extra.pendingBatch && (
-                    <MoneyRow label="Đang chờ duyệt" value={`+${formatVnd(extra.pendingBatch.totalAmount)}`} />
+                    <MoneyRow label="Đang chờ duyệt"
+                      value={`+${formatVnd(extra.pendingBatch.totalMinAmount)} – ${formatVnd(extra.pendingBatch.totalMaxAmount)}`} />
                   )}
                   <MoneyRow label="Tổng cần giữ" value={formatVnd(extra.requiredTotal)} strong />
                   {isPoster && extra.deltaNeeded > 0 && !chatBlocked && (
                     <Button loading={busy} disabled={busy}
-                      onPress={() => extraAct(() => topUpExtraCostEscrow(applicationId), 'Đã thanh toán.')}>
+                      onPress={() => void payExtraCost()}>
                       {`Thanh toán ${formatVnd(extra.deltaNeeded)}`}
                     </Button>
                   )}
@@ -829,6 +865,24 @@ export function ChatDetailScreen({ route }: Props) {
           say('Đã đăng chi phí phát sinh.')
         }}
       />
+      <ConfirmExtraCostPriceSheet
+        visible={confirmPriceBatch != null} applicationId={applicationId} batch={confirmPriceBatch}
+        onClose={() => setConfirmPriceBatchId(null)}
+        onSubmit={async (items) => {
+          setExtra(await confirmExtraCostPrice(applicationId, confirmPriceBatch!.id, items))
+          await refetchMessages()
+          say('Đã xác nhận giá thực tế.')
+        }}
+      />
+      <WithdrawExtraCostReasonSheet
+        visible={withdrawReasonBatch != null} batch={withdrawReasonBatch}
+        onClose={() => setWithdrawReasonBatchId(null)}
+        onSubmit={async (reason) => {
+          setExtra(await withdrawExtraCostBatch(applicationId, withdrawReasonBatch!.id, reason))
+          await refetchMessages()
+          say('Đã huỷ khoản chi phí phát sinh.')
+        }}
+      />
       <PaymentMethodSheet
         visible={payOpen} feeBase={feeBase} platformFeeRate={feeRate} busy={busy}
         onClose={() => setPayOpen(false)} onChoose={doSelect}
@@ -853,6 +907,14 @@ export function ChatDetailScreen({ route }: Props) {
       )}
       <PriceHistoryModal visible={historyOpen} applicationId={applicationId} taskerName={counterpartName} onClose={() => setHistoryOpen(false)} />
       <PrivateNoteSheet visible={noteOpen} applicationId={applicationId} onClose={() => setNoteOpen(false)} onHasNoteChange={setHasNote} />
+      {topUp && (
+        <PayOSCheckoutModal
+          url={topUp.url}
+          amount={topUp.amount}
+          successNote="Khoản phát sinh đã được ghi nhận và giữ trên hệ thống cùng với giá đã chốt. Quay lại ứng dụng, số tiền sẽ tự cập nhật trong vài giây."
+          onClose={() => { setTopUp(null); void refreshExtra() }}
+        />
+      )}
     </KeyboardSafeView>
   )
 }

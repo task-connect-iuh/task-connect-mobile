@@ -1,4 +1,4 @@
-import { Alert as RNAlert } from 'react-native'
+import { confirmAlert } from '../stores/confirmStore'
 import { getScheduleConflicts } from '../api/tasks'
 import { formatDateTime } from './verificationFormat'
 
@@ -43,7 +43,7 @@ export async function confirmDespiteScheduleConflict(taskId: string, kind: Sched
   const lines = conflicts.map((c) => `${c.taskTitle}: ${formatDateTime(c.scheduledAt)}`).join('\n')
   const copy = GUARD_COPY[kind]
   return new Promise<boolean>((resolve) => {
-    RNAlert.alert(
+    confirmAlert(
       copy.title,
       `${lines}\n\n${copy.body}`,
       [

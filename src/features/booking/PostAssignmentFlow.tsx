@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Linking, Alert as RNAlert, Pressable, StyleSheet, Text, View } from 'react-native'
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import {
-  confirmApplicationCompletion, getPlatformFeeObligation, markBookingArrived, reportApplicationDone,
-  requestPlatformFeeObligationCheckoutLink, startBookingMoving, startBookingWorking, type PlatformFeeObligationSummary,
+  cancelApplicationBooking, confirmApplicationCompletion, getPlatformFeeObligation, markBookingArrived,
+  reportApplicationDone, requestPlatformFeeObligationCheckoutLink, startBookingMoving, startBookingWorking,
+  type PlatformFeeObligationSummary,
 } from '../../api/booking'
 import type { BookingStatus } from '../../api/tasks'
 import {
@@ -11,12 +12,14 @@ import {
   withdrawRescheduleProposal, type ChatMessageResponse,
 } from '../../api/chat'
 import {
-  getExtraCostSummary, submitExtraCostBatch, withdrawExtraCostBatch, type ExtraCostMoneySummaryResponse,
+  confirmExtraCostPrice, getExtraCostSummary, submitExtraCostBatch, withdrawExtraCostBatch,
+  type ConfirmExtraCostItemPrice, type ExtraCostMoneySummaryResponse, type ExtraCostWithdrawReason,
 } from '../../api/poster'
 import { getReviews, submitReview, type ReviewPairResponse, type ReviewResponse } from '../../api/reviews'
 import { getSystemParameters } from '../../api/systemParameters'
 import { ApiError } from '../../api/client'
 import { useAuthStore } from '../../stores/authStore'
+import { confirmAlert } from '../../stores/confirmStore'
 import {
   useBookingStatusSocket, useExtraCostSocket, useRescheduleProposalSocket, useReviewsSocket,
 } from '../../hooks/useBookingSockets'
@@ -36,8 +39,11 @@ import { Card } from '../../components/Card'
 import { Chip } from '../../components/Chip'
 import { StickyActionBar } from '../../components/StickyActionBar'
 import { TextField } from '../../components/TextField'
-import { ExtraCostSheet, RescheduleSheet } from '../chat/components/ChatSheets'
+import {
+  ConfirmExtraCostPriceSheet, ExtraCostSheet, RescheduleSheet, WithdrawExtraCostReasonSheet,
+} from '../chat/components/ChatSheets'
 import { DirectionsModal } from './DirectionsModal'
+import { PayOSCheckoutModal } from '../payment/PayOSCheckoutModal'
 import { startCall, useCallStore } from '../call/callManager'
 import { LiveTaskerMap } from './LiveTaskerMap'
 import { borderWidth, colors, radius, spacing, typography } from '../../theme/tokens'
@@ -70,8 +76,11 @@ const INVALID_TRAVEL_STAGE_CODE = 'BKG-409-INVALID_TRAVEL_STAGE'
 const RESCHEDULE_PENDING_HINT = 'Đang có đề xuất đổi giờ chờ phản hồi. Hãy thu hồi đề xuất hoặc chờ bên kia duyệt trước khi bắt đầu di chuyển.'
 
 // Thu tu vong doi booking (khop 01-domain-glossary.md, chi di toi) - dung de nhan ra trang thai cu ve tre.
+// CANCELLED thuc te khong bao gio toi duoc hook nay: Task.reopenAfterBookingCancelled() dua task.status ve OPEN
+// ngay khi huy, nen PosterTaskDetailScreen da truyen bookingStatus=null truoc khi kip thanh CANCELLED - chi khai
+// bao de Record<BookingStatus, number> dung kieu du lieu day du.
 const STATUS_RANK: Record<BookingStatus, number> = {
-  PENDING_ESCROW: 0, CONFIRMED: 1, MOVING: 2, ARRIVED: 3, WORKING: 4, AWAITING_CONFIRMATION: 5, COMPLETED: 6,
+  PENDING_ESCROW: 0, CONFIRMED: 1, MOVING: 2, ARRIVED: 3, WORKING: 4, AWAITING_CONFIRMATION: 5, COMPLETED: 6, CANCELLED: 0,
 }
 
 /** Stage khoi tao tu bookingStatus THAT (giong initialStageFor cua web). */
@@ -235,7 +244,7 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
   }
 
   const handleStartMoving = () => {
-    RNAlert.alert(
+    confirmAlert(
       'Bắt đầu di chuyển?',
       'Vị trí của bạn sẽ được chia sẻ trực tiếp với người đăng cho tới khi bạn báo đã đến nơi, kể cả khi tắt màn hình.',
       [{ text: 'Để sau', style: 'cancel' }, { text: 'Bắt đầu', onPress: () => void doStartMoving() }],
@@ -291,7 +300,7 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
     setTravelBusy(false)
     const meters = here && input.lat != null && input.lng != null ? distanceMeters(here.lat, here.lng, input.lat, input.lng) : null
     if (meters != null && meters > ARRIVAL_WARN_METERS) {
-      RNAlert.alert(
+      confirmAlert(
         'Bạn chưa ở gần địa chỉ làm việc',
         `Vị trí hiện tại cách địa chỉ khoảng ${formatDistance(meters / 1000)}. Bạn vẫn muốn báo đã đến nơi?`,
         [{ text: 'Kiểm tra lại', style: 'cancel' }, { text: 'Vẫn báo đã đến', onPress: () => void doArrive() }],
@@ -369,6 +378,9 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
   const [extra, setExtra] = useState<ExtraCostMoneySummaryResponse | null>(null)
   const [extraBusyId, setExtraBusyId] = useState<string | null>(null)
   const [extraOpen, setExtraOpen] = useState(false)
+  // Batch dang mo sheet "Xac nhan gia thuc te" / "Huy khoan nay" (chi batch APPROVED).
+  const [confirmPriceBatchId, setConfirmPriceBatchId] = useState<string | null>(null)
+  const [withdrawReasonBatchId, setWithdrawReasonBatchId] = useState<string | null>(null)
   const [platformFeeRate, setPlatformFeeRate] = useState<number | null>(null)
   // So THAT vua giai ngan - chi co khi CHINH phien nay goi confirmApplicationCompletion() (giong releaseResult cua web).
   const [releaseResult, setReleaseResult] = useState<{ platformFee: number, taskerNetAmount: number } | null>(null)
@@ -404,8 +416,28 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
     }
   }
 
+  /**
+   * Tasker xac nhan gia THUC TE cho 1 batch da duoc duyet khoang gia (mo hinh khoang gia + xac
+   * nhan, 2026-10-29) - chi sau buoc nay khoan moi cong vao "Tong nguoi dang phai tra". Loi nem lai
+   * de sheet tu hien toast va giu nguyen so da nhap.
+   */
+  const confirmExtraPrice = async (batchId: string, items: ConfirmExtraCostItemPrice[]) => {
+    if (!applicationId) return
+    setExtra(await confirmExtraCostPrice(applicationId, batchId, items))
+    setNotice({ tone: 'success', title: 'Đã xác nhận giá thực tế.', text: 'Khoản này đã cộng đúng giá thật vào tổng người đăng phải trả.' })
+  }
+
+  /** Huy 1 batch da APPROVED - BAT BUOC ly do (khac thu hoi batch PENDING o withdrawExtra). */
+  const withdrawExtraWithReason = async (
+    batchId: string, reason: { reasonCode: ExtraCostWithdrawReason, reasonNote?: string },
+  ) => {
+    if (!applicationId) return
+    setExtra(await withdrawExtraCostBatch(applicationId, batchId, reason))
+    setNotice({ tone: 'success', title: 'Đã huỷ khoản phát sinh.', text: 'Bạn có thể đăng lại khoản mới với khoảng giá khác.' })
+  }
+
   const feeBase = extra?.feeBaseAmount ?? input.feeBaseAmount ?? 0
-  const requiredTotal = extra?.requiredTotal ?? (feeBase + (extra?.approvedExtraTotal ?? 0))
+  const requiredTotal = extra?.requiredTotal ?? (feeBase + (extra?.confirmedExtraTotal ?? 0))
   // Cung cong thuc lam tron xuong voi backend - dung khi phien nay khong tu goi giai ngan (ben con lai / tai lai).
   const estimatedFee = platformFeeRate != null ? Math.floor(requiredTotal * platformFeeRate) : null
   const fee = releaseResult?.platformFee ?? estimatedFee
@@ -414,28 +446,70 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
   // Luong "tra tien mat" (FEE_ONLY_ESCROW, dong bo web) - he thong khong giu/giai ngan gi, Tasker tu nop phi nen tang sau.
   const isCash = extra?.paymentMethod === 'FEE_ONLY_ESCROW'
 
+  // ---------- Huy lich hen (UC14, chi Poster, chi sub-stage CONFIRMED) ----------
+
+  // Nut "Huy lich hen" (tinh nang moi 2026-11-11) - chi Poster, chi khi travelStatus con CONFIRMED (chua di
+  // chuyen, khop gate BookingFacadeImpl.cancelByPoster() yeu cau status == CONFIRMED). Khong tu tinh/disable theo
+  // cua so gio cho phep o day - de BE la nguon su that duy nhat (tranh lech dong ho client), loi 409 hien qua
+  // setNotice (toast) giong cac hanh dong khac trong file nay.
+  const [cancelling, setCancelling] = useState(false)
+
+  const doCancelBooking = async () => {
+    if (!applicationId) return
+    setCancelling(true)
+    setNotice(null)
+    try {
+      await cancelApplicationBooking(applicationId)
+      toast.success('Đã huỷ lịch hẹn.')
+      onRefresh?.()
+    } catch (error) {
+      setNotice({ tone: 'danger', title: 'Chưa huỷ được lịch hẹn', text: errorText(error, 'Huỷ lịch hẹn thất bại, thử lại sau.') })
+    } finally {
+      setCancelling(false)
+    }
+  }
+
+  const handleCancelBooking = () => {
+    confirmAlert(
+      'Huỷ lịch hẹn?',
+      `Lịch hẹn và công việc này sẽ bị huỷ hẳn, không tự tìm Tasker khác thay thế.${!isCash ? ' Toàn bộ số tiền đã tạm giữ sẽ được hoàn 100% về tài khoản bạn đã dùng để chuyển khoản.' : ''}`,
+      [{ text: 'Để sau', style: 'cancel' }, { text: 'Huỷ lịch hẹn', style: 'destructive', onPress: () => void doCancelBooking() }],
+    )
+  }
+
   // ---------- Phi nen tang (don tien mat, chi Tasker) ----------
 
   // Nghia vu nop phi nen tang - port tu web: chi Tasker, chi don tien mat, tai lai khi vao 'payout'/'rated' (nghiem thu xong).
   const [feeObligation, setFeeObligation] = useState<PlatformFeeObligationSummary | null>(null)
   const [feeObligationBusy, setFeeObligationBusy] = useState(false)
+  const reloadFeeObligation = useCallback(() => {
+    if (!applicationId) return
+    getPlatformFeeObligation(applicationId).then(setFeeObligation).catch(() => setFeeObligation(null))
+  }, [applicationId])
   useEffect(() => {
     if (isPoster || !applicationId || !isCash || (stage !== 'payout' && stage !== 'rated')) return
-    const load = () => { getPlatformFeeObligation(applicationId).then(setFeeObligation).catch(() => setFeeObligation(null)) }
-    load()
-    // Thanh toan PayOS mo o trinh duyet ngoai - quay lai app (foreground) thi tai lai de thay ngay trang thai PAID.
-    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') load() })
+    reloadFeeObligation()
+    // Du da thanh toan ngay trong app (WebView), van giu nhanh nay: nguoi dung co the mo link PayOS
+    // bang trinh duyet ngoai (nut du phong khi WebView loi) roi quay lai app.
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') reloadFeeObligation() })
     return () => sub.remove()
-  }, [isPoster, applicationId, isCash, stage])
+  }, [isPoster, applicationId, isCash, stage, reloadFeeObligation])
 
-  /** Xin checkoutUrl PayOS roi mo bang trinh duyet ngoai - quay lai app se tu tai lai trang thai (xem AppState o tren). */
+  // Phien PayOS nop phi nen tang dang mo trong WebView - xem handlePayPlatformFee().
+  const [feeCheckoutUrl, setFeeCheckoutUrl] = useState<string | null>(null)
+
+  /**
+   * Xin checkoutUrl PayOS roi mo NGAY TRONG APP (PayOSCheckoutModal) thay vi Linking.openURL ra trinh
+   * duyet ngoai: returnUrl cua BE tro ve ban web (APP_FRONTEND_BASE_URL) nen tren dien thoai se roi
+   * vao mot trang khong ton tai. Trang thai that van tai lai sau khi dong modal + theo AppState o tren.
+   */
   const handlePayPlatformFee = async () => {
     if (!applicationId) return
     setFeeObligationBusy(true)
     try {
       const obligation = await requestPlatformFeeObligationCheckoutLink(applicationId)
       setFeeObligation(obligation)
-      if (obligation?.checkoutUrl) await Linking.openURL(obligation.checkoutUrl)
+      if (obligation?.checkoutUrl) setFeeCheckoutUrl(obligation.checkoutUrl)
     } catch (error) {
       toast.danger(errorText(error, 'Không tạo được link thanh toán, thử lại sau.'))
     } finally {
@@ -461,7 +535,7 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
   }
 
   const handleReportDone = () => {
-    RNAlert.alert(
+    confirmAlert(
       'Báo đã xong việc?',
       `${input.otherName} sẽ được mời kiểm tra và xác nhận hoàn tất. Sau khi báo xong bạn không gửi thêm chi phí phát sinh được nữa.`,
       [{ text: 'Chưa', style: 'cancel' }, { text: 'Báo đã xong', onPress: () => void doReportDone() }],
@@ -487,7 +561,7 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
   }
 
   const handleConfirmCompletion = () => {
-    RNAlert.alert(
+    confirmAlert(
       isCash ? 'Xác nhận hoàn tất?' : `Xác nhận hoàn tất và thanh toán ${formatVnd(requiredTotal)}?`,
       isCash
         ? `Việc này trả tiền mặt trực tiếp ${formatVnd(requiredTotal)} cho ${input.otherName}, hệ thống không giữ gì để chuyển về tài khoản ngân hàng của tasker. Xác nhận không hoàn tác được. Nếu còn vấn đề, hãy nhắn trước khi xác nhận.`
@@ -570,7 +644,10 @@ export function usePostAssignmentFlow(input: PostAssignmentInput) {
     ...input, active, applicationId, isPoster, viewerAccountId, stage, travelStatus, travelBusy, completing, notice, setNotice,
     sharingMode, handleStartMoving, handleMarkArrived, openDirections, directionsOpen, setDirectionsOpen,
     pendingReschedule, rescheduleBusy, rescheduleOpen, setRescheduleOpen, acceptReschedule, rejectReschedule, withdrawReschedule, createReschedule,
-    extra, extraBusyId, extraOpen, setExtraOpen, submitExtra, withdrawExtra, canSubmitExtra, isCash, feeObligation, feeObligationBusy, handlePayPlatformFee, feeBase, requiredTotal, fee, net,
+    extra, extraBusyId, extraOpen, setExtraOpen, submitExtra, withdrawExtra, canSubmitExtra, isCash,
+    confirmPriceBatchId, setConfirmPriceBatchId, withdrawReasonBatchId, setWithdrawReasonBatchId,
+    confirmExtraPrice, withdrawExtraWithReason, cancelling, handleCancelBooking, feeObligation, feeObligationBusy, handlePayPlatformFee,
+    feeCheckoutUrl, setFeeCheckoutUrl, reloadFeeObligation, feeBase, requiredTotal, fee, net,
     handleReportDone, handleConfirmCompletion, handleStartWorking,
     reviewPair, reviewWindowClosed, score, setScore, tags, toggleTag, text, setText, lowScore, cantRate, reviewSubmitting, reviewError, handleSubmitReview,
   }
@@ -654,6 +731,9 @@ export function PostAssignmentBody({ flow }: { flow: PostAssignmentController })
   const pending = flow.pendingReschedule
   const mineProposal = pending?.senderAccountId === flow.viewerAccountId
   const pendingExtra = flow.extra?.pendingBatch ?? null
+  // Chat/the chi mang batchId - lay ExtraCostBatch day du (co id tung khoan) de mo 2 sheet duoi.
+  const confirmPriceBatch = flow.extra?.approvedBatches.find((b) => b.id === flow.confirmPriceBatchId) ?? null
+  const withdrawReasonBatch = flow.extra?.approvedBatches.find((b) => b.id === flow.withdrawReasonBatchId) ?? null
   const mine = flow.reviewPair?.mine ?? null
   const theirs = flow.reviewPair?.theirs ?? null
   const windowClosed = flow.reviewWindowClosed
@@ -759,6 +839,15 @@ export function PostAssignmentBody({ flow }: { flow: PostAssignmentController })
                 <InlineAction icon="calendar" label="Đổi giờ" onPress={() => flow.setRescheduleOpen(true)} disabled={!!pending} />
               ) : null}
             </View>
+            {/* Huy lich hen (UC14, 2026-11-11) - chi Poster, chi khi chua di chuyen. Dung Button day,
+                khong phai InlineAction: day la hanh dong huy han khong hoan tac, can noi bat hon cac
+                nut phu khac trong the nay. */}
+            {isPoster && travelStatus === 'CONFIRMED' ? (
+              <Button variant="danger" onPress={flow.handleCancelBooking} loading={flow.cancelling} disabled={flow.cancelling}
+                icon={<Feather name="x-circle" size={16} color={colors.textOnBrand} />}>
+                Huỷ lịch hẹn
+              </Button>
+            ) : null}
           </View>
         </Card>
       ) : null}
@@ -782,7 +871,7 @@ export function PostAssignmentBody({ flow }: { flow: PostAssignmentController })
             {isPoster && pendingExtra ? (
               <View style={styles.moneyBanner}>
                 <Text style={styles.moneyBannerText}>
-                  {`${otherName} đề xuất thêm ${formatVnd(pendingExtra.totalAmount)} ${pendingExtra.items.length === 1 ? pendingExtra.items[0].name : `(${pendingExtra.items.length} khoản)`}`}
+                  {`${otherName} đề xuất thêm ${formatVnd(pendingExtra.totalMinAmount)} – ${formatVnd(pendingExtra.totalMaxAmount)} ${pendingExtra.items.length === 1 ? pendingExtra.items[0].name : `(${pendingExtra.items.length} khoản)`}`}
                 </Text>
                 <InlineAction icon="clipboard" label="Xem và duyệt đề xuất" onPress={flow.onOpenChat} />
               </View>
@@ -864,6 +953,15 @@ export function PostAssignmentBody({ flow }: { flow: PostAssignmentController })
         </Card>
       ) : null}
 
+      {flow.feeCheckoutUrl ? (
+        <PayOSCheckoutModal
+          url={flow.feeCheckoutUrl}
+          amount={flow.feeObligation?.amount ?? null}
+          successNote="Phí nền tảng đã được ghi nhận. Quay lại ứng dụng, trạng thái nghĩa vụ sẽ tự cập nhật trong vài giây."
+          onClose={() => { flow.setFeeCheckoutUrl(null); flow.reloadFeeObligation() }}
+        />
+      ) : null}
+
       {ended && !flow.isCash ? (
         <Card tone="money">
           <View style={styles.cardGap}>
@@ -884,24 +982,51 @@ export function PostAssignmentBody({ flow }: { flow: PostAssignmentController })
       ) : null}
 
       {/* Tasker: bang tien chi phi phat sinh (Poster da co the "Chi phi phat sinh" rieng tren man chi tiet viec). */}
-      {!isPoster && flow.extra && (flow.extra.approvedBatches.length > 0 || flow.extra.pendingBatch) ? (
+      {!isPoster && flow.extra
+        && (flow.extra.confirmedBatches.length > 0 || flow.extra.approvedBatches.length > 0 || flow.extra.pendingBatch) ? (
         <Card>
           <View style={styles.cardGap}>
             <Text style={styles.heading}>Chi phí phát sinh</Text>
             <MoneyLine label="Giá chốt ban đầu" value={formatVnd(flow.extra.feeBaseAmount)} />
-            {flow.extra.approvedBatches.map((b) => (
-              <MoneyLine key={b.id} label={`Đợt ${b.batchNo} · đã đồng ý`} value={`+${formatVnd(b.totalAmount)}`} />
+            {/* Chi batch CONFIRMED (da xac nhan gia thuc te) moi cong vao tong - xem Javadoc
+                ExtraCostBatchStatus.java (BE). */}
+            {flow.extra.confirmedBatches.map((b) => (
+              <MoneyLine key={b.id} label={`Đợt ${b.batchNo} · đã xác nhận giá`} value={`+${formatVnd(b.totalAmount ?? 0)}`} />
             ))}
             <View style={styles.divider} />
             <MoneyLine label="Tổng người đăng phải trả" value={formatVnd(flow.extra.requiredTotal)} strong />
+            {/* Da duyet KHOANG gia, cho Tasker di mua roi xac nhan gia that - chua tinh vao tong. */}
+            {flow.extra.approvedBatches.map((b) => (
+              <View key={b.id} style={styles.pendingBatch}>
+                <View style={styles.spaceRow}>
+                  <Text style={styles.smallLabel}>{`Đợt ${b.batchNo} · đã duyệt khoảng giá`}</Text>
+                  <Text style={styles.moneyValue}>{`+${formatVnd(b.totalMinAmount)} – ${formatVnd(b.totalMaxAmount)}`}</Text>
+                </View>
+                {b.items.map((item) => (
+                  <Text key={item.id} style={styles.muted}>
+                    {`${item.name} · ${formatVnd(item.minAmount)} – ${formatVnd(item.maxAmount)}`}
+                  </Text>
+                ))}
+                {stage === 'working' ? (
+                  <>
+                    <InlineAction icon="file-text" label="Xác nhận giá thực tế" onPress={() => flow.setConfirmPriceBatchId(b.id)} />
+                    <InlineAction icon="corner-up-left" label="Huỷ khoản này" onPress={() => flow.setWithdrawReasonBatchId(b.id)} />
+                  </>
+                ) : null}
+              </View>
+            ))}
             {flow.extra.pendingBatch ? (
               <View style={styles.pendingBatch}>
                 <View style={styles.spaceRow}>
                   <Text style={styles.smallLabel}>{`Đợt ${flow.extra.pendingBatch.batchNo} · chờ duyệt`}</Text>
-                  <Text style={styles.moneyValue}>{`+${formatVnd(flow.extra.pendingBatch.totalAmount)}`}</Text>
+                  <Text style={styles.moneyValue}>
+                    {`+${formatVnd(flow.extra.pendingBatch.totalMinAmount)} – ${formatVnd(flow.extra.pendingBatch.totalMaxAmount)}`}
+                  </Text>
                 </View>
                 {flow.extra.pendingBatch.items.map((item) => (
-                  <Text key={item.id} style={styles.muted}>{`${item.name} · ${formatVnd(item.amount)}`}</Text>
+                  <Text key={item.id} style={styles.muted}>
+                    {`${item.name} · ${formatVnd(item.minAmount)} – ${formatVnd(item.maxAmount)}`}
+                  </Text>
                 ))}
                 {stage === 'working' ? (
                   <InlineAction
@@ -1019,7 +1144,19 @@ export function PostAssignmentBody({ flow }: { flow: PostAssignmentController })
       ) : null}
       <RescheduleSheet visible={flow.rescheduleOpen} currentScheduledAt={flow.scheduledAt} onClose={() => flow.setRescheduleOpen(false)} onSubmit={flow.createReschedule} />
       {flow.applicationId ? (
-        <ExtraCostSheet visible={flow.extraOpen} applicationId={flow.applicationId} onClose={() => flow.setExtraOpen(false)} onSubmit={flow.submitExtra} />
+        <>
+          <ExtraCostSheet visible={flow.extraOpen} applicationId={flow.applicationId} onClose={() => flow.setExtraOpen(false)} onSubmit={flow.submitExtra} />
+          <ConfirmExtraCostPriceSheet
+            visible={confirmPriceBatch != null} applicationId={flow.applicationId} batch={confirmPriceBatch}
+            onClose={() => flow.setConfirmPriceBatchId(null)}
+            onSubmit={(items) => flow.confirmExtraPrice(confirmPriceBatch!.id, items)}
+          />
+          <WithdrawExtraCostReasonSheet
+            visible={withdrawReasonBatch != null} batch={withdrawReasonBatch}
+            onClose={() => flow.setWithdrawReasonBatchId(null)}
+            onSubmit={(reason) => flow.withdrawExtraWithReason(withdrawReasonBatch!.id, reason)}
+          />
+        </>
       ) : null}
     </View>
   )

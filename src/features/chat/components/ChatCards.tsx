@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Feather } from '@expo/vector-icons'
 import { Badge } from '../../../components/Badge'
 import { Button } from '../../../components/Button'
 import type { ChatMessageResponse, ExtraCostBatchStatus } from '../../../api/chat'
+import { EXTRA_COST_WITHDRAW_REASON_LABEL } from '../../../api/poster'
 import { borderWidth, colors, radius, spacing, typography } from '../../../theme/tokens'
 import { formatChatTime, formatVnd } from '../../../utils/chatFormat'
 import { ImageViewer, ProposalStatusBadge, ReactionsBar } from './ChatBits'
@@ -122,65 +123,167 @@ export function RescheduleProposalCard({
   )
 }
 
-const BATCH_BADGE: Record<ExtraCostBatchStatus, { tone: 'warning' | 'success' | 'neutral' | 'danger', icon: keyof typeof Feather.glyphMap, label: string }> = {
+// Badge cua mobile khong co tone "money" nhu web -> CONFIRMED dung "brand" de tach khoi APPROVED.
+const BATCH_BADGE: Record<ExtraCostBatchStatus, { tone: 'warning' | 'success' | 'neutral' | 'danger' | 'brand', icon: keyof typeof Feather.glyphMap, label: string }> = {
   PENDING: { tone: 'warning', icon: 'clock', label: 'Chờ duyệt' },
-  APPROVED: { tone: 'success', icon: 'check', label: 'Đã đồng ý' },
+  APPROVED: { tone: 'success', icon: 'check', label: 'Đã đồng ý khoảng giá' },
+  // Them 2026-10-31 (mo hinh khoang gia + xac nhan gia thuc te) - chi CONFIRMED moi tinh vao tong.
+  CONFIRMED: { tone: 'brand', icon: 'file-text', label: 'Đã xác nhận giá' },
   REJECTED: { tone: 'danger', icon: 'x', label: 'Đã từ chối' },
   WITHDRAWN: { tone: 'neutral', icon: 'corner-up-left', label: 'Đã thu hồi' },
+  // APPROVED qua 6h chua xac nhan gia (hoac phien "Nap" lien quan het han) - BE tu revert ve day.
+  EXPIRED: { tone: 'neutral', icon: 'clock', label: 'Hết hạn xác nhận giá' },
 }
 
+function rangeLabel(minAmount: number, maxAmount: number) {
+  return `${formatVnd(minAmount)} – ${formatVnd(maxAmount)}`
+}
+
+// "Con Xh Yp de xac nhan gia" tu confirmDeadlineAt - chi la hien thi, FE KHONG tu chuyen trang thai
+// (batch van APPROVED tren man hinh den khi BE tra EXPIRED o lan doc sau, lazy-expire).
+function formatCountdown(deadlineIso: string, now: number): string | null {
+  const left = new Date(deadlineIso).getTime() - now
+  if (left <= 0) return null
+  const hours = Math.floor(left / 3_600_000)
+  const minutes = Math.floor((left % 3_600_000) / 60_000)
+  return `Còn ${hours}h${String(minutes).padStart(2, '0')}p để xác nhận giá`
+}
+
+/**
+ * The tin nhan EXTRA_COST_BATCH - port tu task-connect-fe/src/features/chat/components/ExtraCostBatchCard.tsx
+ * (mo hinh khoang gia + xac nhan gia thuc te, 2026-10-31). Moi khoan hien KHOANG min-max cho den khi
+ * batch CONFIRMED moi hien gia thuc te + anh hoa don. Nhom nut theo "mine": Poster thay Dong y/Tu choi
+ * (PENDING) hoac ghi chu cho (APPROVED); Tasker thay Thu hoi (PENDING) hoac Xac nhan gia thuc te/Huy
+ * khoan nay (APPROVED).
+ */
 export function ExtraCostBatchCard({
-  message, viewerAccountId, busy, onApprove, onReject, onWithdraw, onOpenActions, onReact, readOnly,
-}: CommonProps & { onApprove: () => void, onReject: () => void, onWithdraw: () => void }) {
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  message, viewerAccountId, busy, onApprove, onReject, onWithdraw, onOpenConfirmPrice, onOpenWithdrawReason,
+  onOpenActions, onReact, readOnly,
+}: CommonProps & {
+  onApprove: () => void
+  onReject: () => void
+  // Thu hoi NHANH khi batch con PENDING (ly do tuy chon) - khac onOpenWithdrawReason (batch da
+  // APPROVED, bat buoc chon ly do qua sheet rieng).
+  onWithdraw: () => void
+  onOpenConfirmPrice: () => void
+  onOpenWithdrawReason: () => void
+}) {
+  const [viewer, setViewer] = useState<{ gallery: 'photo' | 'receipt', index: number } | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const mine = message.senderAccountId === viewerAccountId
   const batch = message.extraCostBatch
+  const approvedDeadline = batch?.status === 'APPROVED' ? batch.confirmDeadlineAt : null
+
+  // Nhip 1 phut cho dong ho "Con Xh Yp" - hook phai goi KHONG dieu kien (truoc early-return
+  // "!batch" ben duoi), neu khong se vi pham rules-of-hooks.
+  useEffect(() => {
+    if (!approvedDeadline) return
+    const t = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(t)
+  }, [approvedDeadline])
+
   if (!batch) return null
   const pending = batch.status === 'PENDING'
+  const approved = batch.status === 'APPROVED'
+  const confirmed = batch.status === 'CONFIRMED'
+  const tinted = pending || approved
   const badge = BATCH_BADGE[batch.status]
   const photos = batch.items.filter((item) => item.photoUrl != null)
+  const receipts = confirmed ? batch.items.filter((item) => item.receiptPhotoUrl != null) : []
+  const countdownLabel = approved && batch.confirmDeadlineAt ? formatCountdown(batch.confirmDeadlineAt, now) : null
+  const gallery = viewer?.gallery === 'receipt' ? receipts : photos
   return (
-    <CardFrame message={message} viewerAccountId={viewerAccountId} tone={pending ? 'money' : 'plain'} onOpenActions={onOpenActions} onReact={onReact} readOnly={readOnly}>
+    <CardFrame message={message} viewerAccountId={viewerAccountId} tone={tinted ? 'money' : 'plain'} onOpenActions={onOpenActions} onReact={onReact} readOnly={readOnly}>
       <View style={styles.headRow}>
-        <Text style={[styles.label, pending && { color: colors.moneyFg }]}>{mine ? 'Bạn đăng chi phí phát sinh' : 'Chi phí phát sinh'}</Text>
+        <Text style={[styles.label, tinted && { color: colors.moneyFg }]}>
+          {mine ? `Bạn đăng chi phí phát sinh · lần ${batch.batchNo}` : `Chi phí phát sinh · lần ${batch.batchNo}`}
+        </Text>
         <Badge tone={badge.tone} icon={badge.icon}>{badge.label}</Badge>
       </View>
       {batch.items.map((item, i) => (
-        <View key={i} style={styles.itemRow}>
-          <Text style={styles.itemName}>{item.name}</Text>
-          <Text style={styles.itemAmount}>+{formatVnd(item.amount)}</Text>
+        <View key={i} style={{ marginBottom: spacing.sp1 }}>
+          <View style={styles.itemRow}>
+            <Text style={styles.itemName}>{item.name}</Text>
+            <Text style={styles.itemAmount}>
+              {confirmed && item.actualAmount != null
+                ? `+${formatVnd(item.actualAmount)}`
+                : `+${rangeLabel(item.minAmount, item.maxAmount)}`}
+            </Text>
+          </View>
+          {confirmed && (
+            <Text style={styles.small}>{`Khoảng đã duyệt ${rangeLabel(item.minAmount, item.maxAmount)}`}</Text>
+          )}
         </View>
       ))}
       {photos.length > 0 && (
         <View style={styles.photos}>
           {photos.map((item, i) => (
-            <Pressable key={i} onPress={() => setViewerIndex(i)}>
+            <Pressable key={i} onPress={() => setViewer({ gallery: 'photo', index: i })}>
               <Image source={{ uri: item.photoUrl! }} style={styles.photo} />
             </Pressable>
           ))}
         </View>
       )}
-      <Text style={[styles.amount, { color: pending ? colors.moneyStrong : colors.textTitle, marginTop: spacing.sp2 }]}>
-        +{formatVnd(batch.totalAmount)}
+      {receipts.length > 0 && (
+        <View style={{ marginTop: spacing.sp2 }}>
+          <Text style={styles.small}>Ảnh hoá đơn</Text>
+          <View style={styles.photos}>
+            {receipts.map((item, i) => (
+              <Pressable key={i} onPress={() => setViewer({ gallery: 'receipt', index: i })}>
+                <Image source={{ uri: item.receiptPhotoUrl! }} style={styles.photo} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
+      <Text style={[styles.amount, { color: tinted ? colors.moneyStrong : colors.textTitle, marginTop: spacing.sp2 }]}>
+        {confirmed ? `+${formatVnd(batch.totalAmount ?? 0)}` : `+${rangeLabel(batch.totalMinAmount, batch.totalMaxAmount)}`}
       </Text>
+      {!confirmed && batch.status !== 'WITHDRAWN' && (
+        <Text style={styles.small}>Khoảng giá — chưa phải số tiền cuối cùng.</Text>
+      )}
       {!!batch.note && <Text style={styles.note}>{batch.note}</Text>}
+      {approved && countdownLabel && (
+        <View style={{ marginTop: spacing.sp3, alignSelf: 'flex-start' }}>
+          <Badge tone="warning" icon="clock">{countdownLabel}</Badge>
+        </View>
+      )}
+      {batch.status === 'WITHDRAWN' && batch.withdrawReasonCode && (
+        <View style={styles.reasonBox}>
+          <Text style={styles.label}>Lý do thu hồi</Text>
+          <Text style={styles.note}>{EXTRA_COST_WITHDRAW_REASON_LABEL[batch.withdrawReasonCode]}</Text>
+          {!!batch.withdrawReasonNote && <Text style={styles.small}>{batch.withdrawReasonNote}</Text>}
+        </View>
+      )}
       {pending && !readOnly && (
         <View style={styles.actions}>
           {mine ? (
             <Button variant="secondary" disabled={busy} onPress={onWithdraw}>Thu hồi</Button>
           ) : (
             <>
-              <Button disabled={busy} onPress={onApprove}>Đồng ý</Button>
+              <Button disabled={busy} onPress={onApprove}>Đồng ý khoảng giá</Button>
               <Button variant="secondary" disabled={busy} onPress={onReject}>Từ chối</Button>
             </>
           )}
         </View>
       )}
-      {viewerIndex !== null && (
+      {approved && !readOnly && (
+        mine ? (
+          <View style={styles.actions}>
+            <Button disabled={busy} onPress={onOpenConfirmPrice}>Xác nhận giá thực tế</Button>
+            <Button variant="secondary" disabled={busy} onPress={onOpenWithdrawReason}>Huỷ khoản này</Button>
+          </View>
+        ) : (
+          <Text style={styles.small}>Đang chờ Tasker đi mua và xác nhận giá thật.</Text>
+        )
+      )}
+      {viewer !== null && (
         <ImageViewer
-          images={photos.map((p) => ({ url: p.photoUrl!, fileName: p.name }))}
-          startIndex={viewerIndex}
-          onClose={() => setViewerIndex(null)}
+          images={gallery.map((p) => ({
+            url: (viewer.gallery === 'photo' ? p.photoUrl : p.receiptPhotoUrl)!, fileName: p.name,
+          }))}
+          startIndex={viewer.index}
+          onClose={() => setViewer(null)}
         />
       )}
     </CardFrame>
@@ -285,5 +388,6 @@ const styles = StyleSheet.create({
   itemAmount: { fontFamily: typography.fontSemibold, fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight, color: colors.textBody },
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sp2, marginTop: spacing.sp2 },
   photo: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.bgSunken },
+  reasonBox: { marginTop: spacing.sp3, padding: spacing.sp3, borderRadius: radius.md, backgroundColor: colors.bgSunken },
   link: { fontFamily: typography.fontMedium, fontSize: typography.xs.fontSize, lineHeight: typography.xs.lineHeight, color: colors.textLink },
 })

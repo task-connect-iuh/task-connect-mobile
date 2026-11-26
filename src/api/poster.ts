@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { BookingStatus, SuppliesStatus, TaskApplicationInitiator, TaskApplicationStatus, TaskStatus } from './tasks'
+import type { BookingStatus, EscrowHoldStatus, SuppliesStatus, TaskApplicationInitiator, TaskApplicationStatus, TaskStatus } from './tasks'
 import type { LocationType } from './users'
 
 // Port tu task-connect-fe/src/api/tasks.ts (TaskResponse, TaskApplicationResponse...) - mobile
@@ -77,6 +77,11 @@ export interface TaskApplicationDetailResponse {
   pendingProposalProposedBy: TaskApplicationInitiator | null
   hasBooking: boolean
   bookingStatus: BookingStatus | null
+  // 2 truong sau chi co gia tri khi bookingStatus = PENDING_ESCROW (dang cho Poster thanh toan) hoac CANCELLED
+  // voi escrowStatus FAILED (het han thanh toan lan truoc) - dung de hien badge "Cho ban thanh toan"/"Lan truoc
+  // chua thanh toan kip" va nut "Tiep tuc thanh toan" tren the ung vien (khop TaskCandidatesPage.tsx web).
+  escrowExpiresAt: string | null
+  escrowStatus: EscrowHoldStatus | null
   events: TaskApplicationEventResponse[]
 }
 
@@ -91,33 +96,70 @@ export interface TaskApplicationEventResponse {
 
 export type PaymentMethod = 'FULL_ESCROW' | 'FEE_ONLY_ESCROW'
 
+/**
+ * Khop ExtraCostBatchStatus.java (BE) - mo hinh "khoang gia + xac nhan gia thuc te" (quyet dinh
+ * nguoi dung 2026-10-29): APPROVED chi la duyet KHOANG gia, chi CONFIRMED moi cong vao
+ * requiredTotal; EXPIRED la lazy-revert khi Tasker khong xac nhan gia kip 6h.
+ */
+export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'CONFIRMED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
+
+/** Khop ExtraCostWithdrawReason.java (BE) - ly do Tasker thu hoi batch da duoc duyet khoang gia. */
+export type ExtraCostWithdrawReason = 'OUT_OF_STOCK' | 'WRONG_SPEC' | 'PRICE_MISMATCH' | 'OTHER'
+
+export const EXTRA_COST_WITHDRAW_REASON_LABEL: Record<ExtraCostWithdrawReason, string> = {
+  OUT_OF_STOCK: 'Hết hàng',
+  WRONG_SPEC: 'Không đúng mẫu',
+  PRICE_MISMATCH: 'Chênh giá',
+  OTHER: 'Khác',
+}
+
 export interface ExtraCostItem {
   id: string
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
+  /** Gia thuc te - chi khac null sau khi Tasker goi confirm-price (batch CONFIRMED). */
+  actualAmount: number | null
   photoUrl: string | null
+  /** Anh hoa don, bat buoc khi xac nhan gia thuc te. */
+  receiptPhotoUrl: string | null
 }
 
 export interface ExtraCostBatch {
   id: string
   batchNo: number
-  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+  status: ExtraCostBatchStatus
   note: string | null
   items: ExtraCostItem[]
-  totalAmount: number
+  /** Tong gia THUC TE - null khi batch chua CONFIRMED (luc do dung totalMin/totalMax). */
+  totalAmount: number | null
+  totalMinAmount: number
+  totalMaxAmount: number
+  submittedByAccountId: string | null
   submittedByName: string | null
   submittedAt: string
+  reviewedByAccountId: string | null
+  reviewedByName: string | null
+  reviewedAt: string | null
+  /** Han Tasker phai xac nhan gia thuc te (6h ke tu khi Poster duyet khoang gia). */
+  confirmDeadlineAt: string | null
+  confirmedAt: string | null
+  withdrawReasonCode: ExtraCostWithdrawReason | null
+  withdrawReasonNote: string | null
 }
 
 export interface ExtraCostMoneySummaryResponse {
   feeBaseAmount: number
   paymentMethod: PaymentMethod
   heldAmount: number
+  confirmedBatches: ExtraCostBatch[]
   approvedBatches: ExtraCostBatch[]
   pendingBatch: ExtraCostBatch | null
-  approvedExtraTotal: number
+  confirmedExtraTotal: number
   requiredTotal: number
   deltaNeeded: number
+  checkoutUrl: string | null
+  checkoutExpiresAt: string | null
 }
 
 /** Lay danh sach cong viec da dang cua Poster dang dang nhap. */
@@ -152,9 +194,30 @@ export function checkCandidateSelectable(taskId: string, applicationId: string) 
   return apiFetch<null>(`/tasks/${taskId}/applications/${applicationId}/selectable`)
 }
 
-/** UC11 "Chon nguoi nay" - giu tien escrow + tao booking trong 1 transaction. */
+/**
+ * Khop dung ConfirmApplicationResponse.java (khong lay truong application long vao, loadDetail() se tai lai danh
+ * sach ung vien ngay sau). checkoutUrl chi khac null voi paymentMethod FULL_ESCROW - FEE_ONLY_ESCROW giai ngan
+ * dong bo ngay trong confirm() nen luon null (xem TaskApplicationService.confirm(), BE).
+ */
+export interface ConfirmApplicationResponse {
+  bookingId: string
+  feeBaseAmount: number
+  paymentMethod: PaymentMethod
+  escrowHeldAmount: number
+  platformFee: number
+  payoutEstimate: number
+  checkoutUrl: string | null
+}
+
+/**
+ * UC11 "Chon nguoi nay" - voi FEE_ONLY_ESCROW: giu tien escrow + tao booking CONFIRMED + giao viec (assignTo +
+ * tu choi cac ung vien khac) trong 1 transaction. Voi FULL_ESCROW: chi tao booking PENDING_ESCROW, Task VAN OPEN
+ * va cac ung vien khac VAN PENDING - giao viec thuc su chi xay ra khi webhook PayOS bao escrow da HELD (xem
+ * TaskApplicationService.confirm()/finalizeAfterEscrowHeld(), BE) - checkoutUrl tra ve chi dung duoc 1 lan, man
+ * hinh thanh toan phai goi lai requestEscrowCheckoutLink() de xin link moi khi can.
+ */
 export function confirmApplication(taskId: string, applicationId: string, paymentMethod: PaymentMethod) {
-  return apiFetch<unknown>(`/tasks/${taskId}/applications/${applicationId}/confirm`, {
+  return apiFetch<ConfirmApplicationResponse>(`/tasks/${taskId}/applications/${applicationId}/confirm`, {
     method: 'POST',
     body: { paymentMethod },
   })
@@ -163,6 +226,16 @@ export function confirmApplication(taskId: string, applicationId: string, paymen
 /** Poster tu choi 1 don ung tuyen. */
 export function rejectApplication(taskId: string, applicationId: string) {
   return apiFetch<unknown>(`/tasks/${taskId}/applications/${applicationId}/reject`, { method: 'POST' })
+}
+
+/**
+ * Poster tu thu hoi mot loi moi Tasker chua phan hoi (INVITED -> INVITE_REVOKED, 2026-11-16) -
+ * dong luon kenh chat cua loi moi do. KHONG chan moi lai nguoi nay sau nay (INVITE_REVOKED khong
+ * thuoc BLOCKING_APPLICATION_STATUSES ben BE) - khac han DECLINED (Tasker tu choi).
+ * Port revokeInvite() cua task-connect-fe/src/api/tasks.ts.
+ */
+export function revokeInvite(taskId: string, applicationId: string) {
+  return apiFetch<unknown>(`/tasks/${taskId}/invitations/${applicationId}/revoke`, { method: 'POST' })
 }
 
 /** Poster tu huy cong viec (OPEN/PENDING_REVIEW) - ly do bat buoc. */
@@ -218,8 +291,16 @@ export function updateTask(taskId: string, payload: UpdateTaskPayload) {
 
 export interface ExtraCostItemInput {
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
   photoUrl?: string
+}
+
+/** Khop ConfirmExtraCostPriceRequest.ConfirmedItemPrice (BE) - anh hoa don BAT BUOC. */
+export interface ConfirmExtraCostItemPrice {
+  itemId: string
+  actualAmount: number
+  receiptPhotoUrl: string
 }
 
 /** Tasker dang 1 batch chi phi phat sinh moi (port tu web api/tasks.ts). */
@@ -230,10 +311,29 @@ export function submitExtraCostBatch(applicationId: string, note: string | undef
   })
 }
 
-/** Tasker tu thu hoi batch dang cho duyet cua chinh minh. */
-export function withdrawExtraCostBatch(applicationId: string, batchId: string) {
+/**
+ * Tasker xac nhan gia THUC TE cho batch da duoc duyet khoang gia (APPROVED -> CONFIRMED) - moi
+ * khoan phai nam trong khoang da duyet va kem anh hoa don (xem ConfirmExtraCostPriceRequest.java).
+ */
+export function confirmExtraCostPrice(
+  applicationId: string, batchId: string, items: ConfirmExtraCostItemPrice[],
+) {
   return apiFetch<ExtraCostMoneySummaryResponse>(
-    `/tasks/applications/${applicationId}/extra-costs/${batchId}/withdraw`, { method: 'POST' })
+    `/tasks/applications/${applicationId}/extra-costs/${batchId}/confirm-price`,
+    { method: 'POST', body: { items } })
+}
+
+/**
+ * Tasker tu thu hoi batch cua chinh minh. Ly do tuy chon khi batch con PENDING nhung BAT BUOC khi
+ * batch da APPROVED (Poster da dong y khoang gia roi - xem TaskExtraCostService.withdraw(), BE).
+ */
+export function withdrawExtraCostBatch(
+  applicationId: string, batchId: string,
+  reason?: { reasonCode: ExtraCostWithdrawReason; reasonNote?: string },
+) {
+  return apiFetch<ExtraCostMoneySummaryResponse>(
+    `/tasks/applications/${applicationId}/extra-costs/${batchId}/withdraw`,
+    { method: 'POST', body: reason })
 }
 
 export interface ExtraCostImageUploadUrlResponse {
