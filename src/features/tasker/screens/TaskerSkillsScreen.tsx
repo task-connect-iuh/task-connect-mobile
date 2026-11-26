@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, Alert as RNAlert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
 import type { NotificationType } from '../../../api/notifications'
@@ -11,6 +11,7 @@ import type { KycStatusResponse, ServiceCategoryResponse, TaskerSkillResponse } 
 import { ApiError } from '../../../api/client'
 import { useProfileBadgeStore } from '../../../stores/profileBadgeStore'
 import { toast } from '../../../stores/toastStore'
+import { confirmAlert } from '../../../stores/confirmStore'
 import { Alert } from '../../../components/Alert'
 import { Button } from '../../../components/Button'
 import { Card } from '../../../components/Card'
@@ -92,7 +93,7 @@ export function TaskerSkillsScreen({ navigation, route }: Props) {
   function confirmCancel(category: ServiceCategoryResponse, skill: TaskerSkillResponse) {
     if (!skill.latestCertificationId) return
     const certificationId = skill.latestCertificationId
-    RNAlert.alert(
+    confirmAlert(
       'Huỷ hồ sơ kỹ năng đang chờ duyệt?',
       `Bạn sẽ cần khai báo lại từ đầu cho nhóm "${category.name}" nếu muốn nộp lại.`,
       [

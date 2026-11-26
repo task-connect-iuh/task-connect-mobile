@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, Alert as RNAlert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
 import type { NotificationType } from '../../../api/notifications'
@@ -12,6 +12,7 @@ import type { Gender, KycDetailResponse, KycImageSide, KycStatusResponse } from 
 import { ApiError } from '../../../api/client'
 import { useProfileBadgeStore } from '../../../stores/profileBadgeStore'
 import { toast } from '../../../stores/toastStore'
+import { confirmAlert } from '../../../stores/confirmStore'
 import { Alert } from '../../../components/Alert'
 import { Badge } from '../../../components/Badge'
 import { Button } from '../../../components/Button'
@@ -253,7 +254,7 @@ export function KycScreen({ navigation }: Props) {
   /** Hoi xac nhan roi huy lan nop dang VERIFYING (khoa pessimistic o BE tranh dua voi Admin duyet). */
   function confirmCancel() {
     if (!latest) return
-    RNAlert.alert(
+    confirmAlert(
       'Huỷ hồ sơ xác thực danh tính?',
       'Bạn sẽ cần nộp lại từ đầu nếu muốn xác thực danh tính sau này.',
       [

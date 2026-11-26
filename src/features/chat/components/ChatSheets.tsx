@@ -11,7 +11,11 @@ import { TextField } from '../../../components/TextField'
 import { QuickAmountChips } from '../../../components/QuickAmountChips'
 import { TimeSelect } from '../../../components/TimeSelect'
 import { getTaskEditOfMessage, type ChatMessageResponse, type TaskEditDiffResponse, type TaskEditField } from '../../../api/chat'
-import { createExtraCostImageUploadUrl, type ExtraCostItemInput, type PaymentMethod } from '../../../api/poster'
+import {
+  createExtraCostImageUploadUrl, EXTRA_COST_WITHDRAW_REASON_LABEL, type ConfirmExtraCostItemPrice, type ExtraCostBatch,
+  type ExtraCostItemInput, type ExtraCostWithdrawReason, type PaymentMethod,
+} from '../../../api/poster'
+import { SelectField } from '../../../components/SelectField'
 import { colors, radius, spacing, typography } from '../../../theme/tokens'
 import { COMMON_EMOJIS, QUICK_REACTIONS, formatVnd } from '../../../utils/chatFormat'
 import { uploadFileToPresignedUrl } from '../../../utils/s3Upload'
@@ -20,8 +24,11 @@ import {
 } from '../../../utils/taskForm'
 import { LOCATION_TYPE_LABELS } from '../../../utils/locationType'
 
+// Nguong moi khoan chi phi phat sinh - khop @Min/@Max cua ExtraCostItemInput.java (BE).
 const EXTRA_MIN_THOUSAND = 10
 const EXTRA_MAX_THOUSAND = 10_000
+const EXTRA_RANGE_MSG = `Số tiền mỗi khoản phải từ ${formatVnd(EXTRA_MIN_THOUSAND * 1000)} đến ${formatVnd(EXTRA_MAX_THOUSAND * 1000)}.`
+const extraCostOutOfRange = (a: string) => !!a && (Number(a) < EXTRA_MIN_THOUSAND || Number(a) > EXTRA_MAX_THOUSAND)
 const digits = (s: string) => s.replace(/\D/g, '')
 
 // ---------- Hanh dong tren 1 tin nhan (nhan giu lau) ----------
@@ -182,9 +189,14 @@ export function RescheduleSheet({ visible, currentScheduledAt, onClose, onSubmit
 
 // ---------- Chi phi phat sinh ----------
 
-interface ExtraRow { name: string, amount: string, photoUrl?: string, uploading: boolean }
-const emptyRow = (): ExtraRow => ({ name: '', amount: '', photoUrl: undefined, uploading: false })
+interface ExtraRow { name: string, min: string, max: string, photoUrl?: string, uploading: boolean }
+const emptyRow = (): ExtraRow => ({ name: '', min: '', max: '', photoUrl: undefined, uploading: false })
 
+/**
+ * Sheet "Chi phí phát sinh" - port tu task-connect-fe/src/features/tasks/components/ExtraCostDialog.tsx.
+ * Tasker de xuat KHOANG gia min/max cho tung khoan (quyet dinh nguoi dung 2026-10-29); Poster duyet
+ * khoang nay truoc, Tasker di mua roi xac nhan gia thuc te sau (xem ConfirmExtraCostPriceSheet).
+ */
 export function ExtraCostSheet({ visible, applicationId, onClose, onSubmit }: {
   visible: boolean
   applicationId: string
@@ -199,8 +211,9 @@ export function ExtraCostSheet({ visible, applicationId, onClose, onSubmit }: {
 
   const update = (i: number, patch: Partial<ExtraRow>) =>
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)))
-  const outOfRange = (a: string) => !!a && (Number(a) < EXTRA_MIN_THOUSAND || Number(a) > EXTRA_MAX_THOUSAND)
-  const rangeMsg = `Số tiền mỗi khoản phải từ ${formatVnd(EXTRA_MIN_THOUSAND * 1000)} đến ${formatVnd(EXTRA_MAX_THOUSAND * 1000)}.`
+  const outOfRange = extraCostOutOfRange
+  const rangeMsg = EXTRA_RANGE_MSG
+  const maxBelowMin = (r: ExtraRow) => !!r.min && !!r.max && Number(r.max) < Number(r.min)
 
   const pickPhoto = async (i: number) => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 })
@@ -222,8 +235,11 @@ export function ExtraCostSheet({ visible, applicationId, onClose, onSubmit }: {
     const items: ExtraCostItemInput[] = []
     for (const r of rows) {
       if (!r.name.trim()) { setError('Mỗi khoản cần có tên.'); return }
-      if (!r.amount || outOfRange(r.amount)) { setError(rangeMsg); return }
-      items.push({ name: r.name.trim(), amount: Number(r.amount) * 1000, photoUrl: r.photoUrl })
+      if (!r.min || !r.max || outOfRange(r.min) || outOfRange(r.max)) { setError(rangeMsg); return }
+      if (Number(r.max) < Number(r.min)) { setError('Giá cao nhất phải lớn hơn hoặc bằng giá thấp nhất.'); return }
+      items.push({
+        name: r.name.trim(), minAmount: Number(r.min) * 1000, maxAmount: Number(r.max) * 1000, photoUrl: r.photoUrl,
+      })
     }
     setBusy(true)
     setError('')
@@ -244,13 +260,24 @@ export function ExtraCostSheet({ visible, applicationId, onClose, onSubmit }: {
         <View key={i} style={styles.rowCard}>
           <TextField label={`Khoản ${i + 1}`} value={r.name} onChangeText={(v) => update(i, { name: v })} maxLength={120} />
           <TextField
-            label="Số tiền (nghìn đồng)"
+            label="Giá thấp nhất (nghìn đồng)"
             keyboardType="number-pad"
-            value={r.amount}
-            onChangeText={(v) => update(i, { amount: digits(v) })}
-            error={outOfRange(r.amount) ? rangeMsg : undefined}
+            value={r.min}
+            onChangeText={(v) => update(i, { min: digits(v) })}
+            error={outOfRange(r.min) ? rangeMsg : undefined}
           />
-          <QuickAmountChips value={r.amount} onChange={(v) => update(i, { amount: v })} />
+          <QuickAmountChips value={r.min} onChange={(v) => update(i, { min: v })} />
+          <TextField
+            label="Giá cao nhất (nghìn đồng)"
+            keyboardType="number-pad"
+            value={r.max}
+            onChangeText={(v) => update(i, { max: digits(v) })}
+            error={outOfRange(r.max) ? rangeMsg : maxBelowMin(r) ? 'Giá cao nhất phải lớn hơn hoặc bằng giá thấp nhất.' : undefined}
+          />
+          <QuickAmountChips value={r.max} onChange={(v) => update(i, { max: v })} />
+          {!!r.min && !!r.max && !outOfRange(r.min) && !outOfRange(r.max) && !maxBelowMin(r) && (
+            <Text style={styles.hint}>{`${formatThousandVnd(r.min)} – ${formatThousandVnd(r.max)}`}</Text>
+          )}
           <View style={styles.photoRow}>
             {r.uploading ? <ActivityIndicator color={colors.brand} /> : r.photoUrl ? (
               <Image source={{ uri: r.photoUrl }} style={styles.photo} />
@@ -272,6 +299,176 @@ export function ExtraCostSheet({ visible, applicationId, onClose, onSubmit }: {
       <TextField label="Ghi chú (không bắt buộc)" value={note} onChangeText={setNote} maxLength={500} multiline />
       {!!error && <Alert tone="danger" title="Chưa gửi được">{error}</Alert>}
       <Button loading={busy} disabled={busy || anyUploading} onPress={submit}>Đăng chi phí</Button>
+    </BottomSheet>
+  )
+}
+
+// ---------- Xac nhan gia thuc te (batch da duoc duyet khoang gia) ----------
+
+interface ConfirmRow { actual: string, receiptPhotoUrl?: string, uploading: boolean }
+
+/**
+ * Sheet "Xác nhận giá thực tế" - port tu task-connect-fe/src/features/tasks/components/ConfirmExtraCostPriceDialog.tsx.
+ * Tasker nhap gia THUC TE cho tung khoan cua batch APPROVED: bat buoc nam trong [minAmount, maxAmount]
+ * cua dung khoan do va bat buoc anh hoa don (khac anh minh chung luc dang la tuy chon). Gui xong batch
+ * chuyen CONFIRMED va luc nay tong tien thuc te moi cong vao "Tong Poster phai tra".
+ */
+export function ConfirmExtraCostPriceSheet({ visible, applicationId, batch, onClose, onSubmit }: {
+  visible: boolean
+  applicationId: string
+  batch: ExtraCostBatch | null
+  onClose: () => void
+  onSubmit: (items: ConfirmExtraCostItemPrice[]) => Promise<void>
+}) {
+  const [rows, setRows] = useState<ConfirmRow[]>([])
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (visible && batch) setRows(batch.items.map(() => ({ actual: '', receiptPhotoUrl: undefined, uploading: false })))
+  }, [visible, batch])
+
+  const update = (i: number, patch: Partial<ConfirmRow>) =>
+    setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)))
+
+  const pickReceipt = async (i: number) => {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 })
+    if (res.canceled || !res.assets[0]) return
+    const asset = res.assets[0]
+    const mime = asset.mimeType ?? 'image/jpeg'
+    update(i, { uploading: true })
+    try {
+      const { uploadUrl, publicUrl } = await createExtraCostImageUploadUrl(applicationId, mime)
+      await uploadFileToPresignedUrl(uploadUrl, asset.uri, mime)
+      update(i, { receiptPhotoUrl: publicUrl, uploading: false })
+    } catch (e) {
+      update(i, { uploading: false })
+      toast.danger(e instanceof Error ? e.message : 'Không tải được ảnh hoá đơn.')
+    }
+  }
+
+  if (!batch) return <BottomSheet visible={false} onClose={onClose}>{null}</BottomSheet>
+
+  // Ngoai khoang [minAmount, maxAmount] cua dung khoan do - bao do ngay khi nhap, khop web.
+  const badRow = (i: number) => {
+    const raw = rows[i]?.actual ?? ''
+    if (!raw.trim()) return false
+    const n = Number(raw) * 1000
+    const item = batch.items[i]
+    return Number.isNaN(n) || n < item.minAmount || n > item.maxAmount
+  }
+  const canSubmit = rows.length === batch.items.length && batch.items.every((_, i) => {
+    const r = rows[i]
+    return !!r && r.actual.trim() !== '' && !badRow(i) && !!r.receiptPhotoUrl && !r.uploading
+  })
+
+  const submit = async () => {
+    setBusy(true)
+    try {
+      await onSubmit(batch.items.map((item, i) => ({
+        itemId: item.id, actualAmount: Number(rows[i].actual) * 1000, receiptPhotoUrl: rows[i].receiptPhotoUrl!,
+      })))
+      onClose()
+    } catch (e) {
+      toast.danger(e instanceof Error ? e.message : 'Không gửi được xác nhận giá.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <BottomSheet visible={visible} title="Xác nhận giá thực tế" onClose={onClose}>
+      <Text style={styles.hint}>Nhập đúng giá trên hoá đơn cho từng khoản — phải nằm trong khoảng Poster đã duyệt.</Text>
+      {batch.items.map((item, i) => {
+        const r = rows[i]
+        const rangeText = `${formatVnd(item.minAmount)} – ${formatVnd(item.maxAmount)}`
+        return (
+          <View key={item.id} style={styles.rowCard}>
+            <Text style={styles.label}>{item.name}</Text>
+            <Text style={styles.hint}>{`Khoảng đã duyệt ${rangeText}`}</Text>
+            <TextField
+              label="Giá thực tế (nghìn đồng)"
+              keyboardType="number-pad"
+              value={r?.actual ?? ''}
+              onChangeText={(v) => update(i, { actual: digits(v) })}
+              error={badRow(i) ? `Giá phải trong khoảng ${rangeText}.` : undefined}
+            />
+            <View style={styles.photoRow}>
+              {r?.uploading ? <ActivityIndicator color={colors.brand} /> : r?.receiptPhotoUrl ? (
+                <Image source={{ uri: r.receiptPhotoUrl }} style={styles.photo} />
+              ) : null}
+              <Pressable onPress={() => pickReceipt(i)} disabled={r?.uploading} style={styles.linkBtn}>
+                <Feather name="file-text" size={16} color={colors.textLink} />
+                <Text style={styles.link}>{r?.receiptPhotoUrl ? 'Đổi ảnh hoá đơn' : 'Tải ảnh hoá đơn (bắt buộc)'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        )
+      })}
+      <Alert tone="info" title="Sau khi xác nhận">
+        Khoản này sẽ cộng đúng giá thật vào tổng Poster phải trả — không còn ở dạng khoảng giá.
+      </Alert>
+      <Button loading={busy} disabled={busy || !canSubmit} onPress={submit}>Gửi xác nhận giá</Button>
+    </BottomSheet>
+  )
+}
+
+// ---------- Huy khoan phat sinh da duoc duyet khoang gia (bat buoc ly do) ----------
+
+const REASON_OPTIONS = Object.entries(EXTRA_COST_WITHDRAW_REASON_LABEL).map(([value, label]) => ({ value, label }))
+
+/**
+ * Sheet "Huỷ khoản phát sinh" - port tu task-connect-fe/.../WithdrawExtraCostReasonDialog.tsx. Batch da
+ * APPROVED thi BAT BUOC chon ly do (khac batch PENDING - thu hoi nhanh, ly do tuy chon); ly do "Khác"
+ * bat buoc nhap ghi chu. Huy xong Tasker dang lai duoc batch moi voi khoang gia khac.
+ */
+export function WithdrawExtraCostReasonSheet({ visible, batch, onClose, onSubmit }: {
+  visible: boolean
+  batch: ExtraCostBatch | null
+  onClose: () => void
+  onSubmit: (reason: { reasonCode: ExtraCostWithdrawReason, reasonNote?: string }) => Promise<void>
+}) {
+  const [reasonCode, setReasonCode] = useState<ExtraCostWithdrawReason>('OUT_OF_STOCK')
+  const [reasonNote, setReasonNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (visible) { setReasonCode('OUT_OF_STOCK'); setReasonNote('') } }, [visible])
+
+  const needsNote = reasonCode === 'OTHER'
+  const canSubmit = !needsNote || reasonNote.trim().length > 0
+
+  const submit = async () => {
+    setBusy(true)
+    try {
+      await onSubmit({ reasonCode, reasonNote: reasonNote.trim() || undefined })
+      onClose()
+    } catch (e) {
+      toast.danger(e instanceof Error ? e.message : 'Không huỷ được khoản này.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <BottomSheet visible={visible} title="Huỷ khoản phát sinh" onClose={onClose}>
+      <Text style={styles.hint}>
+        {`"${batch?.items[0]?.name ?? ''}" đã được duyệt khoảng giá — chọn lý do huỷ, bạn có thể đăng lại khoản mới với khoảng giá khác.`}
+      </Text>
+      <Text style={styles.label}>Lý do huỷ</Text>
+      <SelectField
+        value={reasonCode}
+        options={REASON_OPTIONS}
+        onChange={(v) => setReasonCode(v as ExtraCostWithdrawReason)}
+        disabled={busy}
+      />
+      {needsNote && (
+        <TextField
+          label="Ghi chú (bắt buộc khi chọn “Khác”)"
+          value={reasonNote}
+          onChangeText={setReasonNote}
+          maxLength={500}
+          multiline
+          placeholder="Vd: cửa hàng đổi mẫu khác không đúng thoả thuận"
+        />
+      )}
+      <Button variant="danger" loading={busy} disabled={busy || !canSubmit} onPress={submit}>Xác nhận huỷ</Button>
     </BottomSheet>
   )
 }

@@ -13,6 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { RootNavigator } from './src/app/RootNavigator'
 import { CallHost } from './src/features/call/CallHost'
 import { ToastHost } from './src/components/ToastHost'
+import { ConfirmDialogHost } from './src/components/ConfirmDialogHost'
 import { refresh } from './src/api/auth'
 import { ApiError, SESSION_EXPIRED_MESSAGE } from './src/api/client'
 import { clearRefreshToken, getRefreshToken, setRefreshToken } from './src/api/secureStorage'
@@ -88,6 +89,7 @@ export default function App() {
         <RootNavigator />
       </NavigationContainer>
       <ToastHost />
+      <ConfirmDialogHost />
       <CallHost />
     </SafeAreaProvider>
   )

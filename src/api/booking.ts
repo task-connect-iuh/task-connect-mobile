@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { BookingStatus } from './tasks'
+import type { BookingStatus, EscrowHoldStatus } from './tasks'
 import type { PaymentMethod } from './poster'
 
 // Vong doi di chuyen / lam viec / hoan tat cua Booking sau khi da giao viec (ASSIGNED). Port tu
@@ -20,6 +20,18 @@ export interface BookingSummaryResponse {
   // cac ham khac luon tra null cho 2 truong nay.
   platformFee: number | null
   taskerNetAmount: number | null
+  // 3 truong sau chi lien quan man hinh thanh toan escrow (PENDING_ESCROW) - khop BookingSummary.java (BE).
+  // checkoutUrl: link PayOS, doc lai moi lan qua requestEscrowCheckoutLink() (idempotent) vi link tra ve tu
+  // confirmApplication() chi dung duoc 1 lan. escrowExpiresAt: han chot that cua escrow hold PENDING, null
+  // neu booking khong con PENDING_ESCROW hoac la FEE_ONLY_ESCROW. escrowStatus: chi tra cuu khi booking
+  // PENDING_ESCROW hoac CANCELLED, dung de phan biet CANCELLED do het han (FAILED, khong bi tru tien) voi
+  // CANCELLED do Poster huy sau khi da tra tien (REFUNDED, tien dang hoan ve).
+  checkoutUrl: string | null
+  escrowExpiresAt: string | null
+  escrowStatus: EscrowHoldStatus | null
+  // refundCompletedAt them (vang loi hoan tien khi Poster huy booking, 2026-11-26) - khac null khi
+  // escrowStatus=REFUNDED VA EscrowRefundPayoutJob da doi chieu PayOS xac nhan chi tien hoan xong.
+  refundCompletedAt: string | null
 }
 
 /** Tasker bam "Bat dau di chuyen" - Booking chuyen CONFIRMED -> MOVING. */
@@ -53,6 +65,25 @@ export function reportApplicationDone(applicationId: string) {
 /** Poster bam "Xac nhan hoan tat" - Booking COMPLETED, Task COMPLETED va giai ngan THAT cho Tasker. */
 export function confirmApplicationCompletion(applicationId: string) {
   return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/confirm-complete`, { method: 'POST' })
+}
+
+/**
+ * Xin lai (idempotent) checkoutUrl PayOS + trang thai that cua 1 booking PENDING_ESCROW (UC11 FULL_ESCROW) - dung
+ * de man hinh thanh toan mo lai duoc link khi Poster roi trang giua chung chua tra, hoac khi link cu da het han
+ * hien thi. Khop BookingFacade.requestEscrowCheckoutLink() (BE) qua controller TaskApplicationController.
+ */
+export function requestEscrowCheckoutLink(taskId: string, applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/${taskId}/applications/${applicationId}/escrow-checkout-link`, { method: 'POST' })
+}
+
+/**
+ * Poster huy 1 lich hen dang CONFIRMED truoc gio hen (UC14, 2026-11-11) - Booking chuyen CANCELLED, Task mo lai
+ * OPEN, hoan tien 100% neu la luong chuyen khoan (tu dong o backend qua payoutCancellationRefund()). BE tra 409
+ * BKG-409-BOOKING_CANCELLATION_WINDOW_EXPIRED neu goi qua sat gio hen - khong tu tinh lai cua so gio ben client
+ * (tranh lech dong ho/timezone), de nguyen message loi tu BE hien ra.
+ */
+export function cancelApplicationBooking(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/cancel`, { method: 'POST' })
 }
 
 // Nghia vu nop phi nen tang cua don tra tien mat (FEE_ONLY_ESCROW) - port tu task-connect-fe/src/api/tasks.ts,

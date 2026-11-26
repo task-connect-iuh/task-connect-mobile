@@ -124,7 +124,10 @@ export function applicantBanner(c: TaskApplicationDetailResponse): { lines: stri
   return lines.length > 0 ? { lines, tone: 'success' } : null
 }
 
-const ENDED_APPLICANT_STATUSES = ['WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'CANCELLED']
+// INVITE_REVOKED (chinh Poster thu hoi loi moi) duoc tinh la da roi vong doi: don do khong con
+// chon/tu choi/thuong luong gia duoc nua. Web hien CHUA co trong ENDED_CANDIDATE_STATUSES cua
+// TaskCandidatesPage.tsx - lech co y, da bao lai nguoi dung 2026-11-25.
+const ENDED_APPLICANT_STATUSES = ['WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'INVITE_REVOKED', 'CANCELLED']
 
 /** Khop isCandidateEnded() o web - ung vien da roi khoi vong doi (rut/bi tu choi/het han/viec huy), chua tung duoc chon:
  *  the cua ho khong hien thong bao/de xuat "cho ban quyet dinh" nao nua. */
@@ -144,6 +147,30 @@ export function isApplicantActionable(c: TaskApplicationDetailResponse): boolean
   return !c.hasBooking && c.status === 'PENDING'
 }
 
+/**
+ * Loi moi Poster da gui ma Tasker chua tra loi - KHONG chon duoc (BE confirm() doi status=PENDING)
+ * va cung KHONG tu choi duoc (BE reject() doi status=PENDING); hanh dong dung luc nay la thu hoi
+ * loi moi. Khop isOpenInvite cua TaskCandidatesPage.tsx (web).
+ */
+export function isOpenInvite(c: TaskApplicationDetailResponse): boolean {
+  return c.status === 'INVITED' && !c.hasBooking
+}
+
+/**
+ * "con 2 giờ 15 phút" tu moc expiresAt BE tra ve - null khi khong co han hoac da qua han (noi goi
+ * tu quyet dinh hien gi). KHONG tu tinh han o client: nguong invite_expiry_hours nam trong
+ * admin.system_parameters, BE da quy ra expires_at tuyet doi. Port formatInviteRemaining() (web).
+ */
+export function formatInviteRemaining(expiresAt: string | null): string | null {
+  if (!expiresAt) return null
+  const remainMinutes = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 60000)
+  if (remainMinutes <= 0) return null
+  const hours = Math.floor(remainMinutes / 60)
+  const minutes = remainMinutes % 60
+  if (hours === 0) return `còn ${minutes} phút`
+  return minutes === 0 ? `còn ${hours} giờ` : `còn ${hours} giờ ${minutes} phút`
+}
+
 export function applicantStatusBadge(c: TaskApplicationDetailResponse): { label: string; tone: Tone } {
   if (c.hasBooking) return { label: 'Đã được chọn', tone: 'success' }
   switch (c.status) {
@@ -157,6 +184,8 @@ export function applicantStatusBadge(c: TaskApplicationDetailResponse): { label:
     case 'WITHDRAWN': return { label: 'Đã rút', tone: 'neutral' }
     case 'DECLINED': return { label: 'Đã từ chối lời mời', tone: 'neutral' }
     case 'INVITE_EXPIRED': return { label: 'Lời mời hết hạn', tone: 'neutral' }
+    // Noi ro "ban" de phan biet voi INVITE_EXPIRED (he thong tu quet het han) - khop nhan web.
+    case 'INVITE_REVOKED': return { label: 'Bạn đã thu hồi lời mời', tone: 'neutral' }
     case 'CANCELLED': return { label: 'Đã huỷ', tone: 'neutral' }
     default: return { label: 'Đã nhận', tone: 'success' }
   }

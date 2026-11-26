@@ -46,9 +46,14 @@ export const TYPE_ICON: Record<NotificationType, keyof typeof Feather.glyphMap> 
   KYC_REJECTED: 'shield-off',
   CERTIFICATION_APPROVED: 'award',
   CERTIFICATION_REJECTED: 'x-circle',
-  TASKER_INVITE_RECEIVED: 'send',
-  TASKER_INVITE_ACCEPTED: 'user-check',
-  TASKER_INVITE_DECLINED: 'user-minus',
+  // Doi ten tien to 2026-11-16 (hop nhat luong moi): TASK_INVITE_* khop dung backend, them 2 gia
+  // tri con thieu. Web dung icon Lucide 'mail-x' cho EXPIRED/REVOKED - Feather khong co ten nay,
+  // doi sang 'clock'/'rotate-ccw' (dong bo voi applicationStatus.ts endedCopy()).
+  TASK_INVITE_RECEIVED: 'send',
+  TASK_INVITE_ACCEPTED: 'user-check',
+  TASK_INVITE_DECLINED: 'user-minus',
+  TASK_INVITE_EXPIRED: 'clock',
+  TASK_INVITE_REVOKED: 'rotate-ccw',
   EXTRA_COST_SUBMITTED: 'file-text',
   EXTRA_COST_REJECTED: 'file-text',
   BOOKING_SCHEDULE_REMINDER: 'bell',
@@ -112,11 +117,11 @@ export async function resolveNotificationTarget(item: NotificationItemResponse):
   if (POSTER_CANDIDATE_TYPES.has(type)) {
     return taskId ? { role: 'poster', screen: 'PosterTaskDetail', params: { taskId, focusApplicationId: applicationId ?? undefined } } : null
   }
-  // TASK_REJECTED_BY_ADMIN va loi moi truc tiep Tasker da phan hoi (TASKER_INVITE_ACCEPTED/DECLINED, 2026-10-28)
-  // luon gui cho Poster, mo chi tiet viec cua Poster (nhu web: /viec-cua-toi/:taskId).
+  // TASK_REJECTED_BY_ADMIN va loi moi truc tiep Tasker da phan hoi (TASK_INVITE_ACCEPTED/DECLINED, 2026-10-28,
+  // doi ten tien to 2026-11-16) luon gui cho Poster, mo chi tiet viec cua Poster (nhu web: /viec-cua-toi/:taskId).
   // TASK_OVERDUE (2026-11-13): Poster nhan nhac "viec da qua gio hen" -> mo chi tiet viec de doi gio/huy.
-  if (type === 'TASK_REJECTED_BY_ADMIN' || type === 'TASK_OVERDUE' || type === 'TASKER_INVITE_ACCEPTED'
-    || type === 'TASKER_INVITE_DECLINED') {
+  if (type === 'TASK_REJECTED_BY_ADMIN' || type === 'TASK_OVERDUE' || type === 'TASK_INVITE_ACCEPTED'
+    || type === 'TASK_INVITE_DECLINED') {
     return taskId ? { role: 'poster', screen: 'PosterTaskDetail', params: { taskId } } : null
   }
   // KYC/chung chi/loi moi nhan duoc (2026-10-28) luon gui cho Tasker, mo dung man cua Tasker.
@@ -124,7 +129,11 @@ export async function resolveNotificationTarget(item: NotificationItemResponse):
   if (type === 'CERTIFICATION_APPROVED' || type === 'CERTIFICATION_REJECTED') {
     return { role: 'tasker', screen: 'TaskerSkills', params: undefined }
   }
-  if (type === 'TASKER_INVITE_RECEIVED') return { role: 'tasker', screen: 'TaskerMyJobs', params: undefined }
+  // Loi moi het han/bi Poster thu hoi (them 2026-11-16) cung mo list cong viec cua Tasker, giong
+  // loi moi nhan duoc - Tasker tu xem lai trang thai don trong tab "Da ket thuc".
+  if (type === 'TASK_INVITE_RECEIVED' || type === 'TASK_INVITE_EXPIRED' || type === 'TASK_INVITE_REVOKED') {
+    return { role: 'tasker', screen: 'TaskerMyJobs', params: undefined }
+  }
   // TASK_URGENT_NEW (2026-11-15): Tasker chua co don nao cho viec nay, mo chi tiet viec trong feed de xem va ung tuyen.
   if (type === 'TASK_URGENT_NEW') {
     return taskId ? { role: 'tasker', screen: 'TaskerJobDetail', params: { taskId } } : { role: 'tasker', screen: 'TaskerMyJobs', params: undefined }

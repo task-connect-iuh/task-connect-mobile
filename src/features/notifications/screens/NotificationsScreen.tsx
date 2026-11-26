@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator, Alert as RNAlert, Pressable, RefreshControl, SectionList, StyleSheet, Text, View,
+  ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View,
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { Feather } from '@expo/vector-icons'
@@ -8,6 +8,7 @@ import { ApiError } from '../../../api/client'
 import { getNotifications, getUnreadCount, markAllAsRead, markAsRead } from '../../../api/notifications'
 import type { NotificationItemResponse, NotificationRecipientRole } from '../../../api/notifications'
 import { Alert } from '../../../components/Alert'
+import { confirmAlert } from '../../../stores/confirmStore'
 import { keepMoneyTogether } from '../../../utils/textWrap'
 import { Chip } from '../../../components/Chip'
 import { SheetSelect } from '../../../components/SheetSelect'
@@ -202,7 +203,7 @@ export function NotificationsScreen() {
   const goTo = (target: NotificationTarget) => {
     if (target.role && target.role !== activeRole) {
       if (!session?.account.roles.includes(target.role)) {
-        RNAlert.alert('Không mở được thông báo', `Thông báo này dành cho vai trò ${ROLE_LABEL[target.role]}, tài khoản của bạn chưa có vai trò này.`)
+        confirmAlert('Không mở được thông báo', `Thông báo này dành cho vai trò ${ROLE_LABEL[target.role]}, tài khoản của bạn chưa có vai trò này.`)
         return
       }
       // Stack hien tai se bi thay - stack moi tu dieu huong qua usePendingNotificationTarget.

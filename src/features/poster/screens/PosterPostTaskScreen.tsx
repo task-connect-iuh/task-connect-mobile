@@ -10,7 +10,8 @@ import { reverseGeocodeApi } from '../../../api/map'
 import type { ResolvedAddress } from '../../../api/map'
 import { createTask, createTaskImageUploadUrl } from '../../../api/poster'
 import { getSystemParameters } from '../../../api/systemParameters'
-import type { SuppliesStatus } from '../../../api/tasks'
+import { analyzeTaskImage, suggestTaskPrice } from '../../../api/tasks'
+import type { ClarifyingQuestionResponse, SuppliesStatus } from '../../../api/tasks'
 import { addSavedAddress, deleteSavedAddress, getMyProfile, getMySavedAddresses, listServiceCategories } from '../../../api/users'
 import type { LocationType, SavedAddressResponse, ServiceCategoryResponse } from '../../../api/users'
 import { ApiError } from '../../../api/client'
@@ -38,6 +39,7 @@ import {
 } from '../../../utils/taskForm'
 import { formatLead, isUrgentSchedule, scheduleLeadError, URGENT_SCHEDULE_NOTE, useTaskTimingParams } from '../../../utils/taskTiming'
 import { CATEGORY_ICON_BY_NAME, formatVnd } from '../taskStatus'
+import { ClarifyAssistantSheet } from '../components/ClarifyAssistantSheet'
 
 type Props = {
   navigation: NativeStackNavigationProp<any>
@@ -125,9 +127,10 @@ function ReviewRow({ icon, text, money, lines }: { icon: IconName, text: string,
 }
 
 /**
- * Man "Dang viec" (UC06) cua Poster - port tu task-connect-fe/src/pages/PostTaskPage.tsx, BO phan AI
- * (dien tu dong tu anh, goi y gia, cau hoi lam ro, goi y Tasker sau khi dang) theo yeu cau 2026-10-28.
- * Bo cuc 4 buoc kieu app di dong (Cong viec, Noi lam viec, Thoi gian va chi phi, Xem lai) thay cho form dai 1 trang;
+ * Man "Dang viec" (UC06) cua Poster - port tu task-connect-fe/src/pages/PostTaskPage.tsx. Phan AI
+ * (dien tu dong tu anh, goi y gia, cau hoi lam ro) da duoc them lai 2026-11-24, huy quyet dinh
+ * 2026-10-28 ve bo AI khoi man nay (xem docs/PROGRESS-MOBILE.md) - KHONG gom goi y Tasker sau khi
+ * dang (nam ngoai pham vi man nay, thuoc UC09). Bo cuc 4 buoc kieu app di dong (Cong viec, Noi lam viec, Thoi gian va chi phi, Xem lai) thay cho form dai 1 trang;
  * ca 4 buoc cung mount (buoc khac an bang display none) de khong mat state cua AddressAutocomplete khi chuyen buoc.
  * Dia diem la truong RIENG cua Task (dien san tu ho so luc mo man, sua duoc, khong dong bo nguoc); chon dia chi
  * tu goi y autocomplete / ban do / vi tri hien tai / dia chi da luu. Ngan sach (don vi nghin dong) va thoi gian
@@ -174,6 +177,11 @@ export function PosterPostTaskScreen({ navigation, route }: Props) {
   const [scheduledDate, setScheduledDate] = useState('')
   const [scheduledTime, setScheduledTime] = useState('09:00')
   const [images, setImages] = useState<PendingImage[]>([])
+  // Dang goi POST /tasks/analyze-image cho anh dau tien da tai xong - chan bam lai nut trong luc
+  // cho, khong lien quan uploadingCount (tai anh len S3 va phan tich anh la 2 buoc doc lap).
+  const [analyzingImage, setAnalyzingImage] = useState(false)
+  // null = sheet "Hoi them" dang dong. Mo tu dong khi goi y tu anh co cau hoi lam ro kem theo.
+  const [clarifyQuestions, setClarifyQuestions] = useState<ClarifyingQuestionResponse[] | null>(null)
   const [understandsEscrow, setUnderstandsEscrow] = useState(false)
   const [platformFeeRate, setPlatformFeeRate] = useState<number | null>(null)
 
@@ -394,6 +402,53 @@ export function PosterPostTaskScreen({ navigation, route }: Props) {
 
   /** Bo 1 anh khoi tin dang (file da len S3 chi don gian khong duoc dua vao imageUrls). */
   const handleRemoveImage = (localId: string) => setImages((prev) => prev.filter((i) => i.localId !== localId))
+
+  /**
+   * Phan tich anh dau tien da tai len xong de goi y tieu de/mo ta/nhom dich vu, mo sheet "Hoi them"
+   * neu AI can lam ro, roi goi y gia dua tren cac truong vua dien - port tu PostTaskPage.tsx
+   * (handleAnalyzeImage). Loi/het quota AI chi hien toast, khong chan Poster tu dien tay.
+   */
+  const handleAnalyzeImage = async () => {
+    const readyImage = images.find((img) => img.publicUrl && !img.uploading && !img.error)
+    if (!readyImage?.publicUrl) return
+    setAnalyzingImage(true)
+    try {
+      const result = await analyzeTaskImage(readyImage.publicUrl)
+      if (!result.available) {
+        toast.danger('Không phân tích được ảnh lúc này, bạn tự nhập thông tin nhé.')
+        return
+      }
+      if (result.title) setTitle(result.title)
+      if (result.description) setDescription(result.description)
+      if (result.suggestedCategoryId) setCategoryId(result.suggestedCategoryId)
+      toast.success('Đã điền gợi ý từ ảnh — kiểm tra lại trước khi đăng.')
+
+      // Cau hoi lam ro la tin hieu DOC LAP voi suggestedCategoryId - mo sheet bat ke da xac dinh
+      // duoc nhom dich vu hay chua, Poster bam "De sau" bat ky luc nao.
+      if (result.clarifyingQuestions.length > 0) {
+        setClarifyQuestions(result.clarifyingQuestions)
+      }
+
+      const priceTitle = result.title ?? title
+      const priceDescription = result.description ?? description
+      const priceCategoryId = result.suggestedCategoryId ?? categoryId
+      if (priceCategoryId && priceTitle && priceDescription) {
+        try {
+          const priceResult = await suggestTaskPrice(priceCategoryId, priceTitle, priceDescription)
+          if (priceResult.available && priceResult.suggestedAmount) {
+            setBudget(String(Math.round(priceResult.suggestedAmount / 1000)))
+            toast.success(`Đã gợi ý mức giá dựa trên ${priceResult.sampleSize} việc tương tự — bạn có thể sửa lại.`)
+          }
+        } catch {
+          // Goi y gia la tuy chon, bo qua loi.
+        }
+      }
+    } catch (e) {
+      toast.danger(e instanceof ApiError ? e.message : 'Không phân tích được ảnh, thử lại sau.')
+    } finally {
+      setAnalyzingImage(false)
+    }
+  }
 
   /** Kiem tra toan bo truong cua form, tra ve map loi (rong = hop le). */
   const validateFields = () => {
@@ -616,6 +671,21 @@ export function PosterPostTaskScreen({ navigation, route }: Props) {
                 </View>
               ) : null}
             </Field>
+
+            <View style={styles.aiRow}>
+              <Button
+                variant="secondary"
+                icon={<Feather name="zap" size={16} color={colors.brand} />}
+                loading={analyzingImage}
+                disabled={busy || analyzingImage || !images.some((img) => img.publicUrl && !img.uploading && !img.error)}
+                onPress={() => void handleAnalyzeImage()}
+              >
+                Điền tự động từ ảnh (AI)
+              </Button>
+              {!images.some((img) => img.publicUrl && !img.uploading && !img.error) && !analyzingImage ? (
+                <Text style={styles.hint}>Thêm ảnh để dùng gợi ý AI.</Text>
+              ) : null}
+            </View>
           </View>
 
           {/* Buoc 2: Noi lam viec */}
@@ -849,6 +919,19 @@ export function PosterPostTaskScreen({ navigation, route }: Props) {
         <Button onPress={() => setConfirmExit(false)}>Tiếp tục đăng việc</Button>
         <Button variant="ghost" onPress={() => { setConfirmExit(false); navigation.goBack() }}>Thoát và bỏ nội dung</Button>
       </BottomSheet>
+
+      <ClarifyAssistantSheet
+        questions={clarifyQuestions}
+        originalDescription={description}
+        onClose={() => setClarifyQuestions(null)}
+        onApply={(fullDescription) => {
+          if (fullDescription) {
+            setDescription(fullDescription)
+            toast.success('Đã bổ sung câu trả lời vào mô tả.')
+          }
+          setClarifyQuestions(null)
+        }}
+      />
     </SafeAreaView>
   )
 }
@@ -876,6 +959,7 @@ const styles = StyleSheet.create({
   errorText: { fontFamily: typography.fontMedium, fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight, color: colors.danger },
   multiline: { minHeight: 104, textAlignVertical: 'top', paddingTop: spacing.sp3, paddingBottom: spacing.sp3 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sp2 },
+  aiRow: { gap: spacing.sp2, alignItems: 'flex-start' },
   rowButtons: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sp2 },
   // Trang thai chon/nhan dung chung cho hang vat tu, o ngay va o tick tien tam giu.
   tileOn: { borderColor: colors.brand, backgroundColor: colors.brandTint },

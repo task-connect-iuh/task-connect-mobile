@@ -44,6 +44,11 @@ export type PosterStackParamList = {
   // focusApplicationId: mo tu thong bao ung vien moi/rut don/xac nhan lai gio - cuon toi va lam
   // noi dung the ung vien do (tuong duong ?applicationId= cua TaskCandidatesPage tren web).
   PosterTaskDetail: { taskId: string, focusApplicationId?: string }
+  // Man thanh toan escrow UC11 FULL_ESCROW - mo tu "Giu 100% qua he thong" hoac nut "Tiep tuc thanh toan"
+  // tren the ung vien dang PENDING_ESCROW.
+  PosterEscrowPayment: { taskId: string, applicationId: string }
+  // Tasker goi y AI + Poster chu dong moi (UC09) - mo tu nut o khoi "Ung vien" khi task dang OPEN va chua co ai duoc chon.
+  PosterSuggestedTaskers: { taskId: string }
   ChatDetail: ChatDetailParams
   // Dang viec moi (UC06) - mo tu tab giua cua thanh tab Poster. categoryId: chon san nhom dich vu (tu luoi dich vu o Tong quan).
   // title: tieu de dien san tu o "Ban can sua gi hom nay?" o Tong quan.

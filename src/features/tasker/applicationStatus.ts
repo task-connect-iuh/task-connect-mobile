@@ -18,6 +18,9 @@ export const APPLICATION_STATUS_LABEL: Record<TaskApplicationStatus, string> = {
   REJECTED_AUTO: 'Việc đã giao người khác',
   DECLINED: 'Đã từ chối lời mời',
   INVITE_EXPIRED: 'Lời mời đã hết hạn',
+  // Them 2026-11-16 (hop nhat luong moi) - Poster tu thu hoi loi moi truoc khi Tasker phan hoi,
+  // khac INVITE_EXPIRED (tu het han) o ngay tren.
+  INVITE_REVOKED: 'Người đăng đã thu hồi lời mời',
   CANCELLED: 'Công việc đã huỷ',
   TIME_CHANGED_NEEDS_RECONFIRM: 'Cần bạn xác nhận lại',
 }
@@ -33,6 +36,7 @@ export const APPLICATION_STATUS_TONE: Record<TaskApplicationStatus, StatusTone> 
   REJECTED_AUTO: 'neutral',
   DECLINED: 'danger',
   INVITE_EXPIRED: 'neutral',
+  INVITE_REVOKED: 'neutral',
   CANCELLED: 'neutral',
   TIME_CHANGED_NEEDS_RECONFIRM: 'warning',
 }
@@ -70,7 +74,11 @@ export function applicationMatchingHint(a: MyApplicationResponse): string | null
 /** Don da ket thuc khong con hoat dong - dung de lam toi the va day xuong cuoi danh sach. */
 export function isApplicationDimmed(a: MyApplicationResponse): boolean {
   return a.status === 'WITHDRAWN' || a.status === 'REJECTED' || a.status === 'REJECTED_AUTO'
-    || a.status === 'CANCELLED' || a.taskStatus === 'REJECTED' || a.taskStatus === 'CANCELLED' || a.taskStatus === 'EXPIRED'
+    || a.status === 'CANCELLED'
+    // 3 cach 1 loi moi truc tiep dong lai (them 2026-11-16) - don khong con co hoi duoc chon nua
+    // nen cung nhom "da ket thuc", xem endedCopy().
+    || a.status === 'DECLINED' || a.status === 'INVITE_EXPIRED' || a.status === 'INVITE_REVOKED'
+    || a.taskStatus === 'REJECTED' || a.taskStatus === 'CANCELLED' || a.taskStatus === 'EXPIRED'
 }
 
 /**
@@ -148,7 +156,7 @@ export function feeNoticeText(o: MyPlatformFeeObligation): string {
 }
 
 export function isEnded(a: MyApplicationResponse): boolean {
-  return ['WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'CANCELLED'].includes(a.status)
+  return ['WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'INVITE_REVOKED', 'CANCELLED'].includes(a.status)
     || a.taskStatus === 'REJECTED' || a.taskStatus === 'CANCELLED' || a.taskStatus === 'EXPIRED'
 }
 
@@ -160,7 +168,7 @@ export const ENDED_REASON_CHIPS: { value: EndedReason, label: string }[] = [
   { value: 'withdrawn', label: 'Đã rút' },
   { value: 'cancelled', label: 'Việc bị huỷ' },
   { value: 'admin', label: 'Admin từ chối' },
-  { value: 'invite', label: 'Lời mời hết hạn' },
+  { value: 'invite', label: 'Lời mời đã đóng' },
 ]
 
 export function matchesEndedReason(a: MyApplicationResponse, reason: EndedReason): boolean {
@@ -171,7 +179,7 @@ export function matchesEndedReason(a: MyApplicationResponse, reason: EndedReason
     return a.status !== 'REJECTED' && a.status !== 'REJECTED_AUTO' && (a.status === 'CANCELLED' || a.taskStatus === 'CANCELLED' || a.taskStatus === 'EXPIRED')
   }
   if (reason === 'admin') return a.taskStatus === 'REJECTED'
-  return a.status === 'DECLINED' || a.status === 'INVITE_EXPIRED'
+  return a.status === 'DECLINED' || a.status === 'INVITE_EXPIRED' || a.status === 'INVITE_REVOKED'
 }
 
 /**
@@ -250,6 +258,40 @@ export function endedCopy(a: MyApplicationResponse): EndedCopy {
       title: 'Bạn đã rút ứng tuyển',
       body: 'Bạn đã chủ động rút ứng tuyển cho việc này trước khi được chọn. Việc này không ảnh hưởng điểm uy tín của bạn.',
       endLabel: 'Bạn rút ứng tuyển',
+      endAt: a.respondedAt,
+      reason: null,
+    }
+  }
+  // 3 nhanh lien quan loi moi (them 2026-11-16, hop nhat luong moi) - port tu endedCopy()
+  // cua TaskerJobDetailPage.tsx (web).
+  if (a.status === 'DECLINED') {
+    return {
+      // Web dung icon Lucide 'mail-x' - Feather (bo mobile dang dung) khong co ten nay, doi sang 'x-circle'.
+      icon: 'x-circle',
+      title: 'Bạn đã từ chối lời mời này',
+      body: `Bạn đã từ chối lời mời của ${poster} cho việc này. ${poster} không mời lại bạn cho đúng việc này được nữa.`,
+      endLabel: 'Bạn từ chối lời mời',
+      endAt: a.respondedAt,
+      reason: null,
+    }
+  }
+  if (a.status === 'INVITE_EXPIRED') {
+    return {
+      icon: 'clock',
+      title: 'Lời mời đã hết hạn',
+      body: `Lời mời của ${poster} hết hạn trước khi bạn trả lời. Việc này không ảnh hưởng điểm uy tín của bạn - nếu việc vẫn đang mở, bạn có thể tự ứng tuyển.`,
+      endLabel: 'Lời mời hết hạn',
+      endAt: a.expiresAt ?? a.respondedAt,
+      reason: null,
+    }
+  }
+  if (a.status === 'INVITE_REVOKED') {
+    // Web dung icon Lucide 'undo-2' - Feather khong co, doi sang 'rotate-ccw'.
+    return {
+      icon: 'rotate-ccw',
+      title: `${poster} đã thu hồi lời mời`,
+      body: `${poster} thu hồi lời mời trước khi bạn trả lời. Nếu việc vẫn đang mở, bạn có thể tự ứng tuyển như bình thường.`,
+      endLabel: 'Người đăng thu hồi lời mời',
       endAt: a.respondedAt,
       reason: null,
     }
