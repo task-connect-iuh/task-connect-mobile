@@ -1,40 +1,40 @@
 import { apiFetch } from './client'
-import type { TaskStatus } from './tasks'
+import type { KycStatus } from './users'
 
-// Khop TaskerInviteStatus/MyInviteResponse cua module Matching (BE) - port tu
-// task-connect-fe/src/api/matching.ts, chi giu phan Tasker dung o tab "Cong viec".
-export type TaskerInviteStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED'
+// Khop dung DTO cua module Matching (backend) - vn.taskconnect.matching.api. Tu 2026-11-16
+// (quyet dinh nguoi dung, hop nhat luong moi) module nay CHI con mot viec duy nhat: AI goi y
+// Tasker cho 1 cong viec. Phan "Poster moi Tasker" truoc day nam o day (matching_tasker_invites,
+// POST /tasks/{id}/invites) da bi xoa het ca FE lan BE - loi moi gio la mot dong task_applications
+// status INVITED, goi qua inviteTasker()/acceptInvite()/declineInvite()/revokeInvite() trong
+// api/tasks.ts, giong web (xem task-connect-fe/src/api/matching.ts).
 
-export interface MyInviteResponse {
-  inviteId: string
-  status: TaskerInviteStatus
-  createdAt: string
-  respondedAt: string | null
-  taskId: string
-  taskTitle: string
-  taskAddressText: string
-  taskLat: number
-  taskLng: number
-  taskBudgetAmount: number | null
-  taskScheduledAt: string | null
-  taskStatus: TaskStatus
-  categoryId: string
-  categoryName: string
-  posterName: string | null
-  taskImageUrls: string[]
+// Khop SuggestedTaskerResponse.java - toi da 10 Tasker phu hop nhat cho 1 Task, backend DA sap
+// xep tot->kem san. Phai giu nguyen thu tu tra ve, khong tu sap xep lai.
+export interface SuggestedTaskerResponse {
+  taskerId: string
+  fullName: string
+  avatarUrl: string | null
+  kycStatus: KycStatus
+  // 0-100, do AI/service Matching tinh toan tu du lieu lich su that.
+  confidence: number
+  // Diem co loi cho Tasker nay (vd lich ranh khop, gan, gia hop ly) - hien thanh danh sach
+  // RIENG voi concerns.
+  reasons: string[]
+  // Diem bat loi/rui ro (vd cach xa, gia cao hon du kien) - co the rong.
+  concerns: string[]
+  // true khi confidence duoi nguong cau hinh o backend (admin.system_parameters).
+  lowConfidence: boolean
+  distanceKm: number
+  completedJobsNearby: number
 }
 
-/** Toan bo loi moi (moi trang thai) ma Tasker dang dang nhap da nhan duoc. */
-export function getMyInvites() {
-  return apiFetch<MyInviteResponse[]>('/tasks/invites/mine')
-}
-
-export function acceptInvite(taskId: string, inviteId: string) {
-  return apiFetch<unknown>(`/tasks/${taskId}/invites/${inviteId}/accept`, { method: 'POST' })
-}
-
-export function declineInvite(taskId: string, inviteId: string) {
-  return apiFetch<unknown>(`/tasks/${taskId}/invites/${inviteId}/decline`, { method: 'POST' })
+/**
+ * Poster xem danh sach Tasker AI goi y cho 1 cong viec cua chinh minh (UC09).
+ * @param expand true khi Poster bam "Xem thêm" - backend mo rong pham vi tim kiem (bo qua ban
+ *               kinh tu khai cua Tasker) va tra toi da 20 thay vi 10.
+ */
+export function getSuggestedTaskers(taskId: string, expand = false) {
+  return apiFetch<SuggestedTaskerResponse[]>(`/tasks/${taskId}/suggested-taskers${expand ? '?expand=true' : ''}`)
 }
 
 /** Khop TaskerFitResponse.java - do khop cua MOT Tasker voi cong viec (tinh theo luat, khong dung AI); fitPercent null = chua du du lieu. */

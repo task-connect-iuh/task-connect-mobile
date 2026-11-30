@@ -32,6 +32,9 @@ export interface SystemParametersResponse {
   rescheduleProposalExpiryLeadMinutes: number
   // Them 2026-11-16 (V119) - Tasker chi bam duoc "Bat dau di chuyen" khi con toi da so phut nay toi gio hen (mac dinh 180).
   bookingStartMovingLeadMinutes: number
+  // Thoi han Poster phai thanh toan escrow sau khi "Chon nguoi nay" voi FULL_ESCROW truoc khi booking tu chuyen
+  // PENDING_ESCROW -> CANCELLED (xem PaymentEscrowExpiryJob, BE) - dung de hien dem nguoc tren man hinh thanh toan.
+  escrowPaymentTimeoutMinutes: number
 }
 
 export function getSystemParameters() {

@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { PaymentMethod } from './poster'
+import type { ExtraCostBatchStatus, ExtraCostWithdrawReason, PaymentMethod } from './poster'
 import type { TaskApplicationStatus, TaskStatus } from './tasks'
 
 // Port tu task-connect-fe/src/api/chat.ts - khop dung payload that cua backend (vn.taskconnect.chat.*).
@@ -13,13 +13,20 @@ export type ChatMessageType =
 
 // EXPIRED chi ap dung cho de xuat doi lich chua duyet, he thong tu dong dong (BE: ChatService.sweepExpiredRescheduleProposals).
 export type ProposalStatus = 'PROPOSED' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
-export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
 export type InboxTab = 'ALL' | 'NEEDS_RESPONSE' | 'IN_PROGRESS' | 'CLOSED'
 
+// Re-export cho cac man hinh chat dang import tu day (nguon that nam o api/poster.ts).
+export type { ExtraCostBatchStatus, ExtraCostWithdrawReason } from './poster'
+
+// Khop ExtraCostBatchSummary.java (BE) - mo hinh khoang gia + xac nhan gia thuc te (2026-10-31):
+// moi khoan la 1 KHOANG min/max, actualAmount/receiptPhotoUrl chi co sau khi Tasker xac nhan gia.
 export interface ExtraCostBatchCardItem {
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
+  actualAmount: number | null
   photoUrl: string | null
+  receiptPhotoUrl: string | null
 }
 
 export interface ExtraCostBatchCard {
@@ -28,9 +35,15 @@ export interface ExtraCostBatchCard {
   status: ExtraCostBatchStatus
   note: string | null
   items: ExtraCostBatchCardItem[]
-  totalAmount: number
+  /** null khi batch chua CONFIRMED - luc do hien khoang totalMin/totalMax. */
+  totalAmount: number | null
+  totalMinAmount: number
+  totalMaxAmount: number
   submittedAt: string
   reviewedAt: string | null
+  confirmDeadlineAt: string | null
+  withdrawReasonCode: ExtraCostWithdrawReason | null
+  withdrawReasonNote: string | null
 }
 
 export interface ChatAttachmentResponse {

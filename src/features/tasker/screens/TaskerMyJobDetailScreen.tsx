@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, Alert as RNAlert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
 import type { NotificationType } from '../../../api/notifications'
@@ -12,6 +12,7 @@ import { getSystemParameters } from '../../../api/systemParameters'
 import { ApiError } from '../../../api/client'
 import { Alert } from '../../../components/Alert'
 import { toast } from '../../../stores/toastStore'
+import { confirmAlert } from '../../../stores/confirmStore'
 import { useBankLinked } from '../../../hooks/useBankLinked'
 import { BankLinkNotice } from '../../../components/BankLinkNotice'
 import { Avatar } from '../../../components/Avatar'
@@ -60,6 +61,9 @@ function formatDateTime(iso: string) {
 const DETAIL_REFRESH_TYPES = new Set<NotificationType>([
   'TASK_TIME_CHANGED_NEEDS_RECONFIRM', 'TASK_APPLICATION_REJECTED', 'TASK_APPLICATION_REJECTED_AUTO',
   'TASK_APPLICATION_REJECTED_BY_ADMIN', 'TASK_ASSIGNED', 'TASK_CANCELLED', 'TASK_EXPIRED', 'TASK_OVERDUE_APPLICANT', 'BOOKING_COMPLETED', 'PAYMENT_RELEASED',
+  // Them 2026-11-16 (hop nhat luong moi) - don dang mo co the chuyen INVITE_EXPIRED/INVITE_REVOKED
+  // ngay tren man chi tiet nay ma khong can thoat ra.
+  'TASK_INVITE_EXPIRED', 'TASK_INVITE_REVOKED',
   'EXTRA_COST_APPROVED', 'EXTRA_COST_REJECTED', 'PRICE_PROPOSAL_ACCEPTED', 'PRICE_PROPOSAL_REJECTED',
   'RESCHEDULE_PROPOSAL_CREATED', 'RESCHEDULE_PROPOSAL_ACCEPTED', 'RESCHEDULE_PROPOSAL_REJECTED', 'RESCHEDULE_PROPOSAL_EXPIRED',
   'REVIEW_INVITED', 'REVIEW_RECEIVED', 'TASK_CLOSED',
@@ -173,7 +177,7 @@ export function TaskerMyJobDetailScreen({ route, navigation }: Props) {
 
   const confirmWithdraw = useCallback(() => {
     if (!app) return
-    RNAlert.alert(
+    confirmAlert(
       'Rút ứng tuyển việc này?',
       'Người đăng việc sẽ không còn thấy bạn trong danh sách ứng viên. Bạn có thể ứng tuyển lại nếu việc vẫn đang mở.',
       [
@@ -499,7 +503,7 @@ export function TaskerMyJobDetailScreen({ route, navigation }: Props) {
                 <View style={styles.dashed} />
                 <DataRow label="Giá đã chốt" value={formatVnd(flow.feeBase)} />
                 {!flow.isCash ? (
-                  <DataRow label="Phát sinh đã duyệt" value={`+${formatVnd(flow.extra?.approvedExtraTotal ?? 0)}`} />
+                  <DataRow label="Phát sinh đã xác nhận giá" value={`+${formatVnd(flow.extra?.confirmedExtraTotal ?? 0)}`} />
                 ) : null}
                 {flow.fee != null && platformFeeRate != null ? (
                   <DataRow
