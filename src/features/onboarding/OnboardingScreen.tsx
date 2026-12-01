@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import type { NativeSyntheticEvent, NativeScrollEvent } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'

@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { Feather } from '@expo/vector-icons'
 import { useAuthStore } from '../stores/authStore'
 import type { Role } from '../stores/authStore'

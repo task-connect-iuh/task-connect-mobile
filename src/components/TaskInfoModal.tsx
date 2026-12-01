@@ -1,4 +1,5 @@
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Modal, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { Feather } from '@expo/vector-icons'
 import { colors, radius, spacing, typography } from '../theme/tokens'
 

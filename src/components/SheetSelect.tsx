@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { Feather } from '@expo/vector-icons'
 import { BottomSheet } from './BottomSheet'
 import { colors, radius, spacing, typography } from '../theme/tokens'

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Modal, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { updatePhone } from '../../api/auth'
 import { Alert } from '../../components/Alert'
 import { Button } from '../../components/Button'

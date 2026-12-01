@@ -111,3 +111,15 @@ export const typography = {
   amount: { fontSize: 20, lineHeight: Math.round(20 * 1.4) },
   amountSm: { fontSize: 15, lineHeight: Math.round(15 * 1.5) },
 }
+
+// --- Motion: sao chep DUNG tu @ds/tokens/motion.css (--dur-fast/--dur/--dur-slow, --ease/--ease-out).
+// Chi dung cho thay doi trang thai + hieu ung xuat hien lan dau cua section (20-design-system.md).
+// bezier la 4 diem cua cubic-bezier() de truyen vao Easing.bezier cua react-native.
+export const motion = {
+  durFast: 120, // --dur-fast (ms)
+  dur: 200, // --dur (ms)
+  durSlow: 420, // --dur-slow (ms)
+  ease: [0.2, 0.7, 0.3, 1], // --ease
+  easeOut: [0.16, 1, 0.3, 1], // --ease-out
+  revealOffset: 12, // translateY ban dau cua hieu ung xuat hien = --sp-3, tran 12px theo DS
+}

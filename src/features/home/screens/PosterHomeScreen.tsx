@@ -12,6 +12,7 @@ import { ListRow, RowGroup } from '../../../components/ListRow'
 import { SectionHeader } from '../../../components/SectionHeader'
 import { useAuthStore } from '../../../stores/authStore'
 import { colors, spacing } from '../../../theme/tokens'
+import { FadeInView } from '../../../components/FadeInView'
 import {
   CATEGORY_ICON_BY_NAME, formatBudget, formatWeekdayTime, lifecycleStepFor, needsActionSummary, posterNeedsAction,
   TASK_STATUS_LABEL, TASK_STATUS_TONE,
@@ -20,6 +21,7 @@ import { CategoryLauncher } from '../components/CategoryLauncher'
 import { HomeHero } from '../components/HomeHero'
 import { InlineEmpty, PeopleStrip, SpotlightCard, WalletCard } from '../components/HomeSections'
 import { RecentNotifications } from '../components/RecentNotifications'
+import { ReputationCard } from '../components/ReputationCard'
 import { greetingByHour } from '../greeting'
 import { StatsSection } from '../stats/StatsSection'
 import type { KpiStat } from '../stats/StatsSection'
@@ -158,7 +160,8 @@ export function PosterHomeScreen({ navigation }: Props) {
         ]}
       />
 
-      <View style={styles.body}>
+      {/* Than trang xuat hien mem sau hero mot nhip (80ms, tran stagger DS); hero khong animate vi truot xuong se lo dai nen giay duoi thanh trang thai - xem FadeInView.tsx. */}
+      <FadeInView style={styles.body} delay={80}>
         {error ? <Alert tone="danger" title="Không tải được dữ liệu">{error}</Alert> : null}
 
         {categories.length > 0 ? (
@@ -264,13 +267,16 @@ export function PosterHomeScreen({ navigation }: Props) {
 
         <StatsSection role="poster" ledger={ledger} kpiLabel="Việc đã đăng" kpis={kpis} />
 
+        {/* Uy tin cua ban voi Tasker (2026-12-01, khop web cot phai Tong quan) - mobile 1 cot nen dat sau Thong ke. */}
+        <ReputationCard role="poster" refreshKey={refreshKey} onOpenPublicProfile={() => navigation.navigate('Profile', { tab: 'public', at: Date.now() })} />
+
         <RecentNotifications refreshKey={refreshKey} />
 
         <SectionHeader title="Tasker bạn đã thuê" />
         {rehireList.length > 0
           ? <PeopleStrip people={rehireList.map((p) => ({ name: p.name, caption: `${p.count} việc hoàn tất` }))} />
           : <InlineEmpty icon="users" title="Chưa có Tasker nào" message="Chưa có việc nào hoàn tất để gợi ý mời lại." />}
-      </View>
+      </FadeInView>
     </ScrollView>
   )
 }

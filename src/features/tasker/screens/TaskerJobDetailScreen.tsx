@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { KeyboardSafeView } from '../../../components/KeyboardSafeView'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'

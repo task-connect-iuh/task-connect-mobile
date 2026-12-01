@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import type { ServiceCategoryResponse } from '../../../api/users'
 import { colors, radius, spacing, typography } from '../../../theme/tokens'

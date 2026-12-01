@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { getAuth, signInWithPhoneNumber } from '@react-native-firebase/auth'
 import type { ConfirmationResult } from '@react-native-firebase/auth'
 import { checkPhoneAvailable } from '../../api/auth'

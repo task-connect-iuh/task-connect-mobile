@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Image, Linking, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import type { ChatMessageResponse } from '../../../api/chat'
 import { borderWidth, colors, radius, spacing, typography } from '../../../theme/tokens'

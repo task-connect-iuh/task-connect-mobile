@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { colors, radius, spacing, typography } from '../theme/tokens'
 
 // Cac moc cong them nhanh, tinh theo nghin dong (+10.000, +50.000, +100.000, +200.000).

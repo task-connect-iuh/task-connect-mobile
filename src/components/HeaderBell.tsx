@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet } from 'react-native'
+import { StyleSheet } from 'react-native'
+import { Pressable } from './Pressable'
 import { Feather } from '@expo/vector-icons'
 import { useNavigation } from '@react-navigation/native'
 import { useNotificationStore } from '../stores/notificationStore'

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import type { StyleProp, ViewStyle } from 'react-native'
 import { Feather } from '@expo/vector-icons'
@@ -71,6 +72,73 @@ function MetaList({ items }: { items: { icon: keyof typeof Feather.glyphMap, tex
   )
 }
 
+/** Mot o chi so (gia tri lon + nhan nho) tren nen bgSection - khop StatTile cua web PublicProfileView. */
+function StatTile({ label, value }: { label: string, value: string }) {
+  return (
+    <View style={styles.statTile}>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  )
+}
+
+/** Dong duoi ten (Tasker + Poster, khop web RatingLine): diem sao kem luot danh gia, hoac "Chua co danh gia". */
+function RatingLine({ reputation }: { reputation?: ReputationView }) {
+  const hasRating = reputation != null && reputation.averageScore != null && reputation.reviewCount > 0
+  return (
+    <Text style={styles.muted}>
+      {hasRating
+        ? <><Feather name="star" size={13} color={colors.brandStrong} /> <Text style={styles.dataValue}>{(Math.round(reputation.averageScore! * 10) / 10).toFixed(1)}</Text> ({reputation.reviewCount})</>
+        : 'Chưa có đánh giá'}
+    </Text>
+  )
+}
+
+/**
+ * Khung chung cua the chi so (khop web StatSection, 2026-12-01): completedCount = 0 -> giu tieu de, ben duoi la 1 dong
+ * chu xam co icon, khong nen/vien; >= 1 -> hien du o, o le chua co du lieu van hien "—".
+ */
+function StatSection({ label, completedCount, children }: { label: string, completedCount: number, children: ReactNode }) {
+  return (
+    <>
+      <Text style={styles.sectionLabel}>{label}</Text>
+      {completedCount === 0
+        ? <Text style={styles.muted}><Feather name="briefcase" size={13} /> Chưa có việc hoàn tất — chỉ số sẽ hiện sau việc đầu tiên</Text>
+        : <View style={styles.statRow}>{children}</View>}
+    </>
+  )
+}
+
+const pct = (value: number | null) => (value != null ? `${value}%` : '—')
+
+/**
+ * The "HIỆU SUẤT LÀM VIỆC" cua Tasker (2026-12-01, khop web TaskerPerformanceCard): % hoan thanh cong viec, % dung gio,
+ * so viec da hoan tat. Thay cho chip % va dong meta "X viec da hoan tat".
+ */
+function TaskerPerformanceTiles({ performance }: { performance: TaskerPerformance }) {
+  return (
+    <StatSection label="HIỆU SUẤT LÀM VIỆC" completedCount={performance.completedCount}>
+      <StatTile label="Hoàn thành công việc" value={pct(performance.completionRatePercent)} />
+      <StatTile label="Đúng giờ" value={pct(performance.onTimeRatePercent)} />
+      <StatTile label="Việc đã hoàn tất" value={String(performance.completedCount)} />
+    </StatSection>
+  )
+}
+
+/**
+ * The "UY TÍN CHI TRẢ" cua Poster (2026-12-01, khop web PosterTrustPaymentCard): % thanh toan dung han, thoi han thanh
+ * toan trung binh, so viec da hoan tat. Thay cho dong meta "X viec da hoan tat".
+ */
+function PosterTrustPaymentTiles({ performance }: { performance: PosterPerformance }) {
+  return (
+    <StatSection label="UY TÍN CHI TRẢ" completedCount={performance.completedCount}>
+      <StatTile label="Thanh toán đúng hạn" value={pct(performance.onTimePayoutRatePercent)} />
+      <StatTile label="Thời hạn thanh toán trung bình" value={performance.avgPayoutHours != null ? `${performance.avgPayoutHours} giờ` : '—'} />
+      <StatTile label="Việc đã hoàn tất" value={String(performance.completedCount)} />
+    </StatSection>
+  )
+}
+
 /** Khoang gia cua 1 nhom dich vu, vd "150.000₫ – 300.000₫"; null khi Tasker khong khai gia (khop web PublicProfileView.tsx). */
 function priceRangeLabel(priceMin: number | null | undefined, priceMax: number | null | undefined): string | null {
   if (priceMin == null && priceMax == null) return null
@@ -85,13 +153,11 @@ function priceRangeLabel(priceMin: number | null | undefined, priceMax: number |
  */
 export function PosterPublicCard({ profile, reputation, performance }: { profile: PublicProfileResponse, reputation?: ReputationView, performance?: PosterPerformance }) {
   const name = profile.fullName || 'Chưa đặt tên'
-  const hasRating = reputation != null && reputation.averageScore != null && reputation.reviewCount > 0
   const locationTypeLabel = LOCATION_TYPE_OPTIONS.find((o) => o.value === profile.locationType)?.label
   const jobCategories = profile.jobCategoryNames ?? []
-  const metaItems: { icon: 'map-pin' | 'home' | 'briefcase', text: string }[] = []
+  const metaItems: { icon: 'map-pin' | 'home', text: string }[] = []
   if (profile.operatingArea) metaItems.push({ icon: 'map-pin', text: profile.operatingArea })
   if (locationTypeLabel) metaItems.push({ icon: 'home', text: locationTypeLabel })
-  if (performance) metaItems.push({ icon: 'briefcase', text: `${performance.completedCount} việc đã hoàn tất` })
 
   return (
     <View style={styles.previewCard}>
@@ -99,16 +165,11 @@ export function PosterPublicCard({ profile, reputation, performance }: { profile
         <Avatar name={name} src={profile.avatarUrl} size={72} />
         <View style={styles.heroText}>
           <Text style={styles.cardTitle}>{name}</Text>
-          {hasRating
-            ? (
-                <Text style={styles.muted}>
-                  <Feather name="star" size={13} color={colors.brandStrong} /> <Text style={styles.dataValue}>{(Math.round(reputation.averageScore! * 10) / 10).toFixed(1)}</Text> ({reputation.reviewCount})
-                </Text>
-              )
-            : <Text style={styles.muted}>Chưa có đánh giá</Text>}
+          <RatingLine reputation={reputation} />
         </View>
       </View>
       <MetaList items={metaItems} />
+      {performance ? <PosterTrustPaymentTiles performance={performance} /> : null}
       <Text style={styles.sectionLabel}>GIỚI THIỆU</Text>
       <Text style={profile.bio ? styles.bioText : styles.hint}>{profile.bio || 'Chưa có giới thiệu bản thân'}</Text>
       {jobCategories.length > 0 ? (
@@ -133,11 +194,9 @@ export function TaskerPublicCard({ profile, reputation, performance }: { profile
   const skills = profile.verifiedSkills ?? []
   const availabilityLines = summarizeAvailabilityLines(profile.availability ?? [])
   const isFlexible = profile.availabilityMode === 'FLEXIBLE'
-  const hasRating = reputation != null && reputation.averageScore != null && reputation.reviewCount > 0
-  const metaItems: { icon: 'map-pin' | 'crosshair' | 'briefcase', text: string }[] = []
+  const metaItems: { icon: 'map-pin' | 'crosshair', text: string }[] = []
   if (profile.operatingArea) metaItems.push({ icon: 'map-pin', text: profile.operatingArea })
   if (profile.preferredRadiusKm != null) metaItems.push({ icon: 'crosshair', text: `Bán kính ưu tiên ${profile.preferredRadiusKm} km` })
-  if (performance) metaItems.push({ icon: 'briefcase', text: `${performance.completedCount} việc đã hoàn tất` })
 
   return (
     <View style={styles.previewCard}>
@@ -145,18 +204,14 @@ export function TaskerPublicCard({ profile, reputation, performance }: { profile
         <Avatar name={name} src={profile.avatarUrl} size={72} />
         <View style={styles.heroText}>
           <Text style={styles.cardTitle}>{name}</Text>
-          {hasRating
-            ? (
-                <Text style={styles.muted}>
-                  <Feather name="star" size={13} color={colors.brandStrong} /> <Text style={styles.dataValue}>{(Math.round(reputation.averageScore! * 10) / 10).toFixed(1)}</Text> ({reputation.reviewCount})
-                </Text>
-              )
-            : <Text style={styles.muted}>Chưa có đánh giá</Text>}
+          <RatingLine reputation={reputation} />
         </View>
       </View>
       {/* Chip dat duoi hang avatar (khong nhet canh avatar) de khoi bi xuong dong lon xon tren man hep. */}
-      <TaskerStatBadges identityVerified={profile.identityVerified === true} performance={performance} style={styles.noTopMargin} />
+      {/* Chi chip xac minh - % da chuyen xuong the "Hieu suat lam viec" (2026-12-01, khop web). */}
+      <TaskerStatBadges identityVerified={profile.identityVerified === true} style={styles.noTopMargin} />
       <MetaList items={metaItems} />
+      {performance ? <TaskerPerformanceTiles performance={performance} /> : null}
       <Text style={styles.sectionLabel}>GIỚI THIỆU</Text>
       <Text style={profile.bio ? styles.bioText : styles.hint}>{profile.bio || 'Chưa có giới thiệu bản thân'}</Text>
       {skills.length > 0 ? (
@@ -206,6 +261,10 @@ const styles = StyleSheet.create({
   skillCard: { gap: spacing.sp1, padding: spacing.sp3, borderRadius: radius.md, backgroundColor: colors.bgSunken },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sp3 },
   noTopMargin: { marginTop: 0 },
+  statRow: { flexDirection: 'row', gap: spacing.sp2 },
+  statTile: { flex: 1, gap: spacing.sp1, paddingVertical: spacing.sp3, paddingHorizontal: spacing.sp3, borderRadius: radius.md, backgroundColor: colors.bgSection },
+  statValue: { fontFamily: typography.fontSemibold, fontSize: typography.h3.fontSize, lineHeight: typography.h3.lineHeight, color: colors.textTitle },
+  statLabel: { fontFamily: typography.fontCore, fontSize: typography.xs.fontSize, lineHeight: typography.xs.lineHeight, color: colors.textMuted },
   metaWrap: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sp4, rowGap: spacing.sp2 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.sp1, maxWidth: '100%' },
   metaText: { flexShrink: 1, fontFamily: typography.fontCore, fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight, color: colors.textMuted },

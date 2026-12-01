@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View,
-} from 'react-native'
+import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { Feather } from '@expo/vector-icons'
 import { ApiError } from '../../../api/client'

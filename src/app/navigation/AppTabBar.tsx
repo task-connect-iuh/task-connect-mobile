@@ -1,5 +1,6 @@
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CountBadge } from '../../components/CountBadge'
 import { colors, spacing, typography } from '../../theme/tokens'

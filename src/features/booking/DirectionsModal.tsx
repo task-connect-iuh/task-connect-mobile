@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Modal, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import { Feather } from '@expo/vector-icons'

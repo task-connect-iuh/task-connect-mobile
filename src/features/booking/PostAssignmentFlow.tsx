@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
+import { AppState, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { Feather, Ionicons } from '@expo/vector-icons'
 import {
   cancelApplicationBooking, confirmApplicationCompletion, getPlatformFeeObligation, markBookingArrived,

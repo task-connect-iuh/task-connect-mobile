@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, ActivityIndicator } from 'react-native'
+import { Keyboard, Modal, ScrollView, StyleSheet, Text, TextInput, View, ActivityIndicator } from 'react-native'
+import { Pressable } from './Pressable'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { Feather } from '@expo/vector-icons'

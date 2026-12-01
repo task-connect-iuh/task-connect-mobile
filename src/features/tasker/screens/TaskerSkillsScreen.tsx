@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Modal, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from '@react-navigation/native'
 import type { NotificationType } from '../../../api/notifications'
@@ -301,7 +302,7 @@ export function TaskerSkillsScreen({ navigation, route }: Props) {
 
       <Modal visible={infoOpen} transparent animationType="fade" onRequestClose={() => setInfoOpen(false)}>
         <View style={styles.popupRoot}>
-          <Pressable style={styles.popupBackdrop} onPress={() => setInfoOpen(false)} accessibilityLabel="Đóng" />
+          <Pressable noFeedback style={styles.popupBackdrop} onPress={() => setInfoOpen(false)} accessibilityLabel="Đóng" />
           <View style={styles.popupCard}>
             <View style={styles.popupHead}>
               <View style={styles.popupIcon}><Feather name="info" size={20} color={colors.info} /></View>

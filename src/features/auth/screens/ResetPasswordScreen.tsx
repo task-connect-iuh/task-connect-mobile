@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { forgotPassword, resetPassword } from '../../../api/auth'
 import { ApiError } from '../../../api/client'

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { TextInputProps } from 'react-native'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { Feather } from '@expo/vector-icons'
 import { borderWidth, colors, radius, spacing, typography } from '../theme/tokens'
 

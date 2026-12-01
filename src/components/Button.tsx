@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { borderWidth, colors, radius, spacing, typography } from '../theme/tokens'
 
 interface ButtonProps {

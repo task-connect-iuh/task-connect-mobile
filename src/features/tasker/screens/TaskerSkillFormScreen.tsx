@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { Feather } from '@expo/vector-icons'
@@ -24,7 +25,6 @@ import { KeyboardSafeView } from '../../../components/KeyboardSafeView'
 import { SelectField } from '../../../components/SelectField'
 import { StickyActionBar } from '../../../components/StickyActionBar'
 import { TextField } from '../../../components/TextField'
-import { QuickAmountChips } from '../../../components/QuickAmountChips'
 import { ImageViewer } from '../../chat/components/ChatBits'
 import { borderWidth, colors, radius, spacing, typography } from '../../../theme/tokens'
 import { uploadFileToPresignedUrl } from '../../../utils/s3Upload'
@@ -37,31 +37,11 @@ type Props = NativeStackScreenProps<TaskerStackParamList, 'TaskerSkillForm'>
 // Whitelist khop ALLOWED_CERTIFICATE_TYPES cua TaskerSkillsPage.tsx (web) - anh hoac PDF.
 const ALLOWED_CERTIFICATE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 
-// Bien do gia tham khao, don vi NGHIN dong (go "50" nghia la 50.000 d) - nguong chot cung nguoi
-// dung 2026-09-16, khop @Min/@Max priceMin/priceMax o SubmitSkillRequest.java (giong web).
-const PRICE_MIN_THOUSAND = 50
-const PRICE_MAX_THOUSAND = 10_000
-const PRICE_RANGE_MESSAGE = `Giá tham khảo phải từ ${(PRICE_MIN_THOUSAND * 1000).toLocaleString('vi-VN')}\u00A0đ đến ${(PRICE_MAX_THOUSAND * 1000).toLocaleString('vi-VN')}\u00A0đ.`
-
 interface PickedCertificate {
   uri: string
   name: string
   key: string
   isPdf: boolean
-}
-
-/** Chuoi so (don vi nghin dong) co nam trong bien do cho phep khong - rong coi nhu hop le vi gia khong bat buoc. */
-function isPriceInRange(digitsInThousand: string) {
-  if (!digitsInThousand) return true
-  const n = Number(digitsInThousand)
-  return !Number.isNaN(n) && n >= PRICE_MIN_THOUSAND && n <= PRICE_MAX_THOUSAND
-}
-
-/** "222" (nghin dong) -> "= 222.000 đ" de nguoi dung thay ro so tien that; rong neu chua nhap. */
-function thousandHint(digitsInThousand: string) {
-  const n = Number(digitsInThousand)
-  if (!digitsInThousand || Number.isNaN(n)) return 'Đơn vị nghìn đồng — vd nhập 50 nghĩa là 50.000 đ.'
-  return `= ${(n * 1000).toLocaleString('vi-VN')}\u00A0đ`
 }
 
 /**
@@ -80,9 +60,8 @@ export function TaskerSkillFormScreen({ navigation, route }: Props) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
+  // Bo o "Gia toi thieu/toi da" khoi form (2026-11-17, giong web) - khong gui priceMin/priceMax nua.
   const [yearsExperience, setYearsExperience] = useState('')
-  const [priceMin, setPriceMin] = useState('')
-  const [priceMax, setPriceMax] = useState('')
   const [certificateTypeId, setCertificateTypeId] = useState('')
   const [certificateNumber, setCertificateNumber] = useState('')
   const [issuingAuthority, setIssuingAuthority] = useState('')
@@ -105,12 +84,7 @@ export function TaskerSkillFormScreen({ navigation, route }: Props) {
         setCategory(categoryList.find((c) => c.id === categoryId) ?? null)
         const previous = skillList.find((s) => s.categoryId === categoryId)
         setExisting(previous)
-        if (previous) {
-          setYearsExperience(String(previous.yearsExperience))
-          // BE luu dong nguyen, chia 1000 de hien dung don vi nghin da nhap luc dau.
-          if (previous.priceMin != null) setPriceMin(String(Math.round(previous.priceMin / 1000)))
-          if (previous.priceMax != null) setPriceMax(String(Math.round(previous.priceMax / 1000)))
-        }
+        if (previous) setYearsExperience(String(previous.yearsExperience))
         setRequirements(requirementList)
         if (requirementList.length === 1) setCertificateTypeId(requirementList[0].certificateTypeId)
       })
@@ -170,13 +144,6 @@ export function TaskerSkillFormScreen({ navigation, route }: Props) {
     const nextErrors: Record<string, string> = {}
     const years = Number(yearsExperience)
     if (!yearsExperience || Number.isNaN(years) || years < 0 || years > 60) nextErrors.yearsExperience = 'Nhập số năm kinh nghiệm hợp lệ (0-60).'
-    if (priceMin && !priceMax) nextErrors.priceMax = 'Đã nhập giá tối thiểu thì phải nhập cả giá tối đa.'
-    if (!priceMin && priceMax) nextErrors.priceMin = 'Đã nhập giá tối đa thì phải nhập cả giá tối thiểu.'
-    if (priceMin && !isPriceInRange(priceMin)) nextErrors.priceMin = PRICE_RANGE_MESSAGE
-    if (priceMax && !isPriceInRange(priceMax)) nextErrors.priceMax = PRICE_RANGE_MESSAGE
-    if (!nextErrors.priceMin && !nextErrors.priceMax && priceMin && priceMax && Number(priceMax) <= Number(priceMin)) {
-      nextErrors.priceMax = 'Giá tối đa phải lớn hơn giá tối thiểu.'
-    }
     if (!certificateTypeId) nextErrors.certificateTypeId = 'Chọn loại chứng chỉ.'
     if (!certificateNumber.trim()) nextErrors.certificateNumber = 'Nhập số hiệu chứng chỉ.'
     if (!issuingAuthority.trim()) nextErrors.issuingAuthority = 'Nhập nơi cấp.'
@@ -198,8 +165,6 @@ export function TaskerSkillFormScreen({ navigation, route }: Props) {
       await submitSkill({
         categoryId,
         yearsExperience: years,
-        priceMin: priceMin.trim() ? Number(priceMin) * 1000 : undefined,
-        priceMax: priceMax.trim() ? Number(priceMax) * 1000 : undefined,
         certificateTypeId,
         certificateNumber: certificateNumber.trim(),
         issuingAuthority: issuingAuthority.trim(),
@@ -255,7 +220,7 @@ export function TaskerSkillFormScreen({ navigation, route }: Props) {
 
               <Card>
                 <View style={styles.cardGap}>
-                  <Text style={styles.cardTitle}>Kinh nghiệm & giá tham khảo</Text>
+                  <Text style={styles.cardTitle}>Kinh nghiệm</Text>
                   <TextField
                     label="Số năm kinh nghiệm *"
                     value={yearsExperience}
@@ -268,32 +233,6 @@ export function TaskerSkillFormScreen({ navigation, route }: Props) {
                   {category && category.minExperienceYears > 0 && !errors.yearsExperience ? (
                     <Text style={styles.hintText}>Nhóm này yêu cầu tối thiểu {category.minExperienceYears} năm kinh nghiệm.</Text>
                   ) : null}
-                  <View>
-                    <TextField
-                      label="Giá tối thiểu (nghìn đồng)"
-                      value={priceMin}
-                      onChangeText={(v) => setPriceMin(v.replace(/\D/g, ''))}
-                      keyboardType="number-pad"
-                      maxLength={5}
-                      editable={!busy}
-                      error={errors.priceMin}
-                    />
-                    <QuickAmountChips value={priceMin} onChange={setPriceMin} disabled={busy} />
-                    {!errors.priceMin ? <Text style={styles.hintText}>{thousandHint(priceMin)}</Text> : null}
-                  </View>
-                  <View>
-                    <TextField
-                      label="Giá tối đa (nghìn đồng)"
-                      value={priceMax}
-                      onChangeText={(v) => setPriceMax(v.replace(/\D/g, ''))}
-                      keyboardType="number-pad"
-                      maxLength={5}
-                      editable={!busy}
-                      error={errors.priceMax}
-                    />
-                    <QuickAmountChips value={priceMax} onChange={setPriceMax} disabled={busy} />
-                    {!errors.priceMax ? <Text style={styles.hintText}>{priceMax ? thousandHint(priceMax) : 'Để trống cả hai ô giá nếu chưa muốn công bố. Đã nhập một ô thì phải nhập cả hai.'}</Text> : null}
-                  </View>
                 </View>
               </Card>
 

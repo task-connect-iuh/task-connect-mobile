@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { Feather } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { borderWidth, colors, radius, spacing, typography } from '../theme/tokens'
@@ -19,7 +20,7 @@ export function BottomSheet({ visible, title, onClose, children }: BottomSheetPr
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.root}>
-        <Pressable style={styles.backdrop} onPress={onClose} />
+        <Pressable noFeedback style={styles.backdrop} onPress={onClose} />
         <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.sp4 }]}>
           <View style={styles.header}>
             <Text style={styles.title} numberOfLines={1}>{title ?? ''}</Text>
