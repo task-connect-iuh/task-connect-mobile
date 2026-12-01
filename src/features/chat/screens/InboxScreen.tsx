@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { useFocusEffect, useNavigation, type NavigationProp } from '@react-navigation/native'
 import { getInbox, type ChatInboxItemResponse, type InboxTab } from '../../../api/chat'

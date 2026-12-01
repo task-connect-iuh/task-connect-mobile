@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text } from 'react-native'
+import { StyleSheet, Text } from 'react-native'
+import { Pressable } from './Pressable'
 import { borderWidth, colors, radius, spacing, typography } from '../theme/tokens'
 
 interface ChipProps {

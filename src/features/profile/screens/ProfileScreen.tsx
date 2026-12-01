@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, AppState, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { KeyboardSafeView } from '../../../components/KeyboardSafeView'
-import { useFocusEffect, useNavigation } from '@react-navigation/native'
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native'
+import type { RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { Feather } from '@expo/vector-icons'
 import {
@@ -116,6 +118,11 @@ export function ProfileScreen() {
   const accountId = session?.account.id
 
   const [tab, setTab] = useState<'mine' | 'public'>('mine')
+  // Mo thang tab "... thay gi" khi den tu nut "Xem ho so cong khai" cua the Uy tin o Tong quan (2026-12-01, khop web).
+  // Param kem moc thoi gian "at" de bam lai nhieu lan van kich hoat (params giu nguyen giua cac lan vao tab).
+  const route = useRoute<RouteProp<{ Profile: { tab?: 'public', at?: number } | undefined }, 'Profile'>>()
+  const openPublicAt = route.params?.tab === 'public' ? route.params.at : undefined
+  useEffect(() => { if (openPublicAt != null) setTab('public') }, [openPublicAt])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [isNewProfile, setIsNewProfile] = useState(false)

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { Image, Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { Badge } from '../../../components/Badge'
 import { borderWidth, colors, radius, spacing, typography } from '../../../theme/tokens'
@@ -167,7 +168,7 @@ export function ImageViewer({ images, startIndex, onClose }: {
           contentOffset={{ x: startIndex * width, y: 0 }}
         >
           {images.map((img) => (
-            <Pressable key={img.url} onPress={onClose} style={{ width, height, justifyContent: 'center' }}>
+            <Pressable noFeedback key={img.url} onPress={onClose} style={{ width, height, justifyContent: 'center' }}>
               <Image source={{ uri: img.url }} style={{ width, height: height * 0.8 }} resizeMode="contain" />
             </Pressable>
           ))}

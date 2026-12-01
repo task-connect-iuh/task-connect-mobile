@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { FIELD_LOCKED_ERROR_CODE, getPosterTask, updateTask } from '../../../api/poster'
 import type { PosterTaskResponse, TaskEditableField, UpdateTaskPayload } from '../../../api/poster'

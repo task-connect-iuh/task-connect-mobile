@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import type { TaskFeedItemResponse } from '../../../api/tasks'
 import { UrgentBadge } from '../../../components/UrgentBadge'

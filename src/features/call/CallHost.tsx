@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Easing, Modal, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native'
+import { AccessibilityInfo, Animated, Easing, Modal, StatusBar, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useWebSocket } from '../../hooks/useWebSocket'

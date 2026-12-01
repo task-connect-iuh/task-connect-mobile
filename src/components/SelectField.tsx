@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Modal, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { Feather } from '@expo/vector-icons'
 import { borderWidth, colors, radius, spacing, typography } from '../theme/tokens'
 
@@ -42,8 +43,8 @@ export function SelectField({ value, options, onChange, placeholder = 'Ch∆∞a ch·
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
-          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable noFeedback style={styles.backdrop} onPress={() => setOpen(false)}>
+          <Pressable noFeedback style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <FlatList
               data={options}
               keyExtractor={(item) => item.value}

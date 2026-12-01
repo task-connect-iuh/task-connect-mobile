@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
-} from 'react-native'
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { useFocusEffect } from '@react-navigation/native'
 import type { NotificationType } from '../../../api/notifications'
 import { useNotificationRefresh } from '../../../hooks/useNotificationRefresh'

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { Avatar } from '../../../components/Avatar'
 import { Badge } from '../../../components/Badge'

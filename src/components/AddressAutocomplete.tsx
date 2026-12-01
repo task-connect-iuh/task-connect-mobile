@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { autocompleteApi, resolveSuggestion } from '../api/map'
 import type { AddressSuggestionApi, ResolvedAddress } from '../api/map'
 import { colors, radius, spacing, typography } from '../theme/tokens'

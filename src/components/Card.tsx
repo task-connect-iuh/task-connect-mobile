@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet } from 'react-native'
 import { borderWidth, colors, radius, spacing } from '../theme/tokens'
+import { FadeInView } from './FadeInView'
 
 type CardTone = 'plain' | 'money' | 'sunken' | 'brand' | 'flat'
 
@@ -13,9 +14,11 @@ const TONE_STYLE = {
   flat: { backgroundColor: 'transparent', borderWidth: 0, padding: 0 },
 } as const
 
-/** Card dung chung, cac tong plain/money/sunken/brand cua @ds (chua co inverse - them khi co man dung toi). */
-export function Card({ children, tone = 'plain' }: { children: ReactNode, tone?: CardTone }) {
-  return <View style={[styles.card, TONE_STYLE[tone]]}>{children}</View>
+/** Card dung chung, cac tong plain/money/sunken/brand cua @ds (chua co inverse - them khi co man dung toi).
+ *  Mac dinh xuat hien mem mot lan khi mount (FadeInView, ban mobile cua scroll-reveal web); truyen
+ *  animated={false} o noi noi dung phai hien ngay (the trong khung chat, so lieu dang cho). */
+export function Card({ children, tone = 'plain', animated = true }: { children: ReactNode, tone?: CardTone, animated?: boolean }) {
+  return <FadeInView enabled={animated} style={[styles.card, TONE_STYLE[tone]]}>{children}</FadeInView>
 }
 
 const styles = StyleSheet.create({

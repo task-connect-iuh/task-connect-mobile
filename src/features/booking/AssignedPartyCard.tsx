@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Linking, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { getPublicProfile, type PublicProfileResponse } from '../../api/users'
 import { getApplicationChatStatus } from '../../api/chat'

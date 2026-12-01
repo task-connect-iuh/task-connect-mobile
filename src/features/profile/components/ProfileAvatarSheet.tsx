@@ -1,4 +1,5 @@
-import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Image, Modal, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Avatar } from '../../../components/Avatar'
@@ -49,7 +50,7 @@ export function AvatarViewer({ visible, uri, name, onClose }: { visible: boolean
   const insets = useSafeAreaInsets()
   return (
     <Modal visible={visible && !!uri} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.viewerRoot} onPress={onClose} accessibilityLabel="Đóng ảnh">
+      <Pressable noFeedback style={styles.viewerRoot} onPress={onClose} accessibilityLabel="Đóng ảnh">
         <View style={[styles.viewerTop, { paddingTop: insets.top + spacing.sp3 }]}>
           <Text style={styles.viewerName} numberOfLines={1}>{name}</Text>
           <Pressable onPress={onClose} hitSlop={12} style={styles.viewerClose} accessibilityLabel="Đóng">

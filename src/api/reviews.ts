@@ -72,9 +72,20 @@ export function getMyPerformance() {
   return apiFetch<TaskerPerformance>('/reviews/reputation/me/performance')
 }
 
-/** Khop PosterPerformance.java - so viec da hoan tat khi lam Poster (Poster da xac nhan hoan tat). */
+/**
+ * Khop PosterPerformance.java (khop web api/reviews.ts). Mobile chi dung 3 truong cho the "UY TIN CHI TRA" (2026-12-01):
+ * - completedCount: so viec da hoan tat khi lam Poster (Poster da xac nhan hoan tat)
+ * - onTimePayoutRatePercent: "Thanh toan dung han" (%) - ty le booking COMPLETED ma CHINH Poster tu bam xac nhan truoc
+ *   khi he thong tu dong chuyen; null khi chua co booking COMPLETED nao
+ * - avgPayoutHours: "Thoi han thanh toan trung binh" (gio); null khi chua du du lieu
+ * bookedCount / openComplaintsCount BE van tra nhung khong hien (bo khoi the 2026-12-01).
+ */
 export interface PosterPerformance {
   completedCount: number
+  bookedCount: number
+  onTimePayoutRatePercent: number | null
+  avgPayoutHours: number | null
+  openComplaintsCount: number
 }
 
 /** GET /reviews/reputation/me/poster-performance - so viec hoan tat khi lam Poster cua chinh minh. */

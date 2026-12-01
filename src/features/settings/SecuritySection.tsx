@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native'
+import { ActivityIndicator, Modal, StyleSheet, Switch, Text, View } from 'react-native'
+import { Pressable } from '../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import { changePassword, forgotPassword, listSessions, logout as logoutApi, resetPassword, revokeOtherSessions, revokeSession, updateLoginAlert, updateTwoFactor } from '../../api/auth'
 import type { AuthSessionResponse, SecuritySettingsResponse } from '../../api/auth'

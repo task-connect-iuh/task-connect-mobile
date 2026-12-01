@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { Feather } from '@expo/vector-icons'
 import type { AvailabilitySlotResponse } from '../../../api/users'
 import { Alert } from '../../../components/Alert'

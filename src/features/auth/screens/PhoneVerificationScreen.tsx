@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text } from 'react-native'
+import { StyleSheet, Text } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { logout as logoutApi, updatePhone } from '../../../api/auth'
 import { Card } from '../../../components/Card'
 import { ScreenContainer } from '../../../components/ScreenContainer'

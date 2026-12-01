@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Image, Linking, Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable } from '../../../components/Pressable'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Feather } from '@expo/vector-icons'
 import type { SuppliesStatus, TaskStatus } from '../../../api/tasks'

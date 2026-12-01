@@ -19,6 +19,7 @@ import { ListRow, RowGroup } from '../../../components/ListRow'
 import { SectionHeader } from '../../../components/SectionHeader'
 import { useAuthStore } from '../../../stores/authStore'
 import { colors, spacing } from '../../../theme/tokens'
+import { FadeInView } from '../../../components/FadeInView'
 import { formatDistance } from '../../../utils/distance'
 import { CATEGORY_ICON_BY_NAME } from '../../poster/taskStatus'
 import {
@@ -29,6 +30,7 @@ import { FeedCarousel } from '../components/FeedCarousel'
 import { HomeHero } from '../components/HomeHero'
 import { InlineEmpty, SpotlightCard, WalletCard } from '../components/HomeSections'
 import { RecentNotifications } from '../components/RecentNotifications'
+import { ReputationCard } from '../components/ReputationCard'
 import { greetingByHour } from '../greeting'
 import { StatsSection } from '../stats/StatsSection'
 import type { KpiStat } from '../stats/StatsSection'
@@ -215,7 +217,8 @@ export function TaskerHomeScreen({ navigation }: Props) {
         ]}
       />
 
-      <View style={styles.body}>
+      {/* Than trang xuat hien mem sau hero mot nhip (80ms, tran stagger DS); hero khong animate vi truot xuong se lo dai nen giay duoi thanh trang thai - xem FadeInView.tsx. */}
+      <FadeInView style={styles.body} delay={80}>
         {error ? <Alert tone="danger" title="Không tải được dữ liệu">{error}</Alert> : null}
 
         {kycStatus && kycStatus !== 'VERIFIED' ? (
@@ -336,6 +339,9 @@ export function TaskerHomeScreen({ navigation }: Props) {
           amountNote={feeRateFailed ? 'Chưa lấy được phí nền tảng, số tiền hiển thị chưa trừ phí.' : undefined}
         />
 
+        {/* Uy tin cua ban (2026-12-01, khop web cot phai Tong quan) - mobile 1 cot nen dat sau Thong ke, truoc Thong bao. */}
+        <ReputationCard role="tasker" refreshKey={refreshKey} onOpenPublicProfile={() => navigation.navigate('Profile', { tab: 'public', at: Date.now() })} />
+
         {/* Trang thai nhan viec chi con o tab Ho so (bo khoi Tong quan 2026-11-15 theo yeu cau nguoi dung). */}
         <RecentNotifications refreshKey={refreshKey} />
 
@@ -351,7 +357,7 @@ export function TaskerHomeScreen({ navigation }: Props) {
           <ListRow icon="award" title="Kỹ năng & chứng chỉ" subtitle="Nhóm dịch vụ và chứng chỉ của bạn" onPress={() => navigation.navigate('TaskerSkills')} />
           <ListRow icon="credit-card" title="Thu nhập" subtitle="Cần một tài khoản ngân hàng đã xác minh để ứng tuyển" last onPress={() => navigation.navigate('TaskerEarnings')} />
         </RowGroup>
-      </View>
+      </FadeInView>
     </ScrollView>
   )
 }

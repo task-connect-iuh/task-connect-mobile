@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Modal, StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { useConfirmStore } from '../stores/confirmStore'
 import type { ConfirmButton } from '../stores/confirmStore'
 import { Button } from './Button'
@@ -49,8 +50,8 @@ export function ConfirmDialogHost() {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
-      <Pressable style={styles.backdrop} onPress={dismiss}>
-        <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
+      <Pressable noFeedback style={styles.backdrop} onPress={dismiss}>
+        <Pressable noFeedback style={styles.card} onPress={(e) => e.stopPropagation()}>
           <Text style={styles.title}>{dialog.title}</Text>
           {dialog.message ? <Text style={styles.message}>{dialog.message}</Text> : null}
           <View style={styles.actions}>

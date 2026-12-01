@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { Pressable } from './Pressable'
 import { colors, radius, spacing, typography } from '../theme/tokens'
 
 interface SectionHeaderProps {
